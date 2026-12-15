@@ -23,12 +23,15 @@ set(COMMON_CXX_FLAGS
     -Wsuggest-override
 )
 
-option(KINOKO_USE_RTTI "Enable RTTI (disable -fno-rtti)" OFF)
+option(KINOKO_BUILD_PYTHON "Build the _kinoko Python module" OFF)
+
+# nanobind needs RTTI for polymorphic objects that are returned to Python
+include(CMakeDependentOption)
+cmake_dependent_option(KINOKO_USE_RTTI "Enable RTTI (disable -fno-rtti)" OFF
+    "NOT KINOKO_BUILD_PYTHON" ON)
 if(NOT KINOKO_USE_RTTI)
     list(APPEND COMMON_CXX_FLAGS -fno-rtti)
 endif()
-
-option(KINOKO_BUILD_PYTHON "Build the _kinoko Python module" OFF)
 
 # Release flags
 set(TARGET_CXX_FLAGS
