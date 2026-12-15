@@ -4,6 +4,7 @@
 
 #include <game/system/KPadDirector.hh>
 #include <game/system/RaceManager.hh>
+#include <game/system/ResourceManager.hh>
 
 namespace Kinoko {
 
@@ -15,8 +16,8 @@ namespace Kinoko {
 void KHostSystem::init() {
     ASSERT(!m_sceneMgr);
 
-    auto *sceneCreator = EGG::egg_new<Host::SceneCreatorDynamic>();
-    m_sceneMgr = EGG::egg_new<EGG::SceneManager>(sceneCreator);
+    m_sceneCreator = EGG::egg_new<Host::SceneCreatorDynamic>();
+    m_sceneMgr = EGG::egg_new<EGG::SceneManager>(m_sceneCreator);
 
     System::RaceConfig::RegisterInitCallback(OnInit, &m_config);
 
@@ -149,6 +150,36 @@ bool KHostSystem::hasRaceFinished() const {
     return raceMgr->stage() == System::RaceManager::Stage::FinishGlobal;
 }
 
+/// @brief Saves the current state of the game
+/// @return The saved state, or `std::nullopt` if @ref init() hasn't been called yet
+/// @details Only the game's state is saved. State kept outside the game, such as the settings set
+/// by @ref configure() or a script's position in its list of inputs, is not saved and must be
+/// saved alongside it if needed.
+std::optional<Host::Context> KHostSystem::saveState() const {
+    if (!isInitialized()) {
+        return std::nullopt;
+    }
+
+    return Host::Context();
+}
+
+/// @brief Loads a state saved by @ref saveState()
+/// @param state The state to load
+/// @return `false` if @ref init() hasn't been called, otherwise `true`
+/// @details This overwrites the current state of the game. The settings set by @ref configure()
+/// are not restored, so @ref config() may not match the loaded race, and the next @ref reset() uses
+/// the current settings.
+/// @warning States are only valid within the process that saved them, since they contain
+/// addresses in the root heap.
+bool KHostSystem::loadState(const Host::Context &state) {
+    if (!isInitialized()) {
+        return false;
+    }
+
+    Host::Context::SetActiveContext(state);
+    return true;
+}
+
 /// @brief Creates the singleton instance of the @ref KHostSystem
 /// @return A pointer to the newly created @ref KHostSystem instance
 /// @pre The singleton instance of the @ref KHostSystem must not already exist
@@ -168,8 +199,9 @@ void KHostSystem::DestroyInstance() {
 }
 
 /// @brief Private constructor
-/// @details Sets @ref m_sceneMgr to `nullptr` and @ref m_config to its default settings.
-KHostSystem::KHostSystem() : m_sceneMgr(nullptr) {}
+/// @details Sets both @ref m_sceneCreator and @ref m_sceneMgr to `nullptr`, and sets @ref m_config
+/// to its default settings.
+KHostSystem::KHostSystem() : m_sceneCreator(nullptr), m_sceneMgr(nullptr) {}
 
 /// @brief Private virtual destructor that destroys the scene manager
 KHostSystem::~KHostSystem() {
@@ -178,7 +210,23 @@ KHostSystem::~KHostSystem() {
         WARN("KHostSystem instance not explicitly handled!");
     }
 
+    if (!isInitialized()) {
+        return;
+    }
+
+    // Destroying the race scene uses the KPadDirector, so it must go before the root singletons
+    m_sceneMgr->destroyScene(m_sceneMgr->currentScene());
+
+    // The root scene never destroys its singletons, since it normally lives for the whole program
+    System::RaceConfig::DestroyInstance();
+    System::KPadDirector::DestroyInstance();
+    System::ResourceManager::DestroyInstance();
+
+    // Destroying the root scene makes the root heap the current heap again
+    m_sceneMgr->destroyScene(m_sceneMgr->currentScene());
+
     EGG::egg_delete(m_sceneMgr);
+    EGG::egg_delete(m_sceneCreator);
 }
 
 /// @brief Gets the host controller
