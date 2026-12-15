@@ -1,11 +1,15 @@
 #pragma once
 
+#include "host/Context.hh"
 #include "host/KSystem.hh"
+#include "host/SceneCreatorDynamic.hh"
 
 #include <egg/core/SceneManager.hh>
 
 #include <game/system/KPadController.hh>
 #include <game/system/RaceConfig.hh>
+
+#include <optional>
 
 namespace Kinoko {
 
@@ -37,6 +41,9 @@ public:
     [[nodiscard]] bool hasCountdownStarted() const;
     [[nodiscard]] bool hasRaceStarted() const;
     [[nodiscard]] bool hasRaceFinished() const;
+
+    [[nodiscard]] std::optional<Host::Context> saveState() const;
+    bool loadState(const Host::Context &state);
 
     /// @brief Checks whether @ref init() has been called
     /// @return `true` if @ref init() has been called already, `false` otherwise
@@ -80,6 +87,7 @@ private:
     [[nodiscard]] static bool IsValidConfig(const Config &config);
     static void OnInit(System::RaceConfig *config, void *arg);
 
+    Host::SceneCreatorDynamic *m_sceneCreator; ///< Creates the scenes for @ref m_sceneMgr
     EGG::SceneManager *m_sceneMgr; ///< The scene manager that runs the root and race scenes
     Config m_config;               ///< The configuration to use for the race
 };

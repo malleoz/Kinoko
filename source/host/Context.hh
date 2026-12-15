@@ -53,9 +53,9 @@ namespace Host {
 /// @brief Stores the complete state of the game, including heap memory and static variables
 /// @details Contexts can be thought of like savestates, where we can save and load a given
 /// checkpoint. Contexts work by performing a `memcpy` of the entire game heap, which is reliable
-/// since we override `operator new` with an @ref EGG::Heap implementation. For variables with
-/// static storage duration, they may exist out of the heap. Thus, we need to manually copy those
-/// via @ref Statics.
+/// since all game-specific allocations are made through the @ref EGG::Heap implementation. For
+/// variables with static storage duration, they may exist out of the heap. Thus, we need to
+/// manually copy those via @ref Statics.
 class Context {
 public:
     Context();
