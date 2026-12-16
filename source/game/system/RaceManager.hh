@@ -160,6 +160,12 @@ public:
         return m_random;
     }
 
+    /// @brief Gets the random number generator
+    /// @return A const ref to the random number generator, @ref m_random
+    [[nodiscard]] const Random &random() const {
+        return m_random;
+    }
+
     /// @brief Gets the player
     /// @return A const ref to the player, @ref m_player
     [[nodiscard]] const Player &player() const {

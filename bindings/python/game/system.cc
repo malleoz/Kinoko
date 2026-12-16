@@ -7,6 +7,7 @@
 #include <game/system/RaceConfig.hh>
 #include <game/system/RaceInputState.hh>
 #include <game/system/RaceManager.hh>
+#include <game/system/Random.hh>
 #include <game/system/TimerManager.hh>
 #include <game/system/map/MapdataJugemPoint.hh>
 
@@ -25,6 +26,7 @@ using System::KPadDirector;
 using System::RaceConfig;
 using System::RaceInputState;
 using System::RaceManager;
+using System::Random;
 using System::Timer;
 using System::TimerManager;
 
@@ -90,6 +92,12 @@ u32 RaceManagerTimer() {
 
 const RaceManager::Player *RacePlayer() {
     return &CheckedRaceManager().player();
+}
+
+/// Uses the const overload, which doesn't let the bindings advance the RNG
+const Random *RaceRandom() {
+    const RaceManager &raceMgr = CheckedRaceManager();
+    return &raceMgr.random();
 }
 
 const TimerManager *RaceTimerManager() {
@@ -235,6 +243,12 @@ void BindSystem(nb::module_ &system) {
             .KINOKO_PROP(TimerManager, "current_timer", currentTimer)
             .KINOKO_PROP(TimerManager, "frame_counter", frameCounter);
 
+    nb::class_<Random>(system, "Random",
+            "The game's random number generator. Read-only: drawing a number would advance it and "
+            "desync the race")
+            .KINOKO_PROP(Random, "val", val)
+            .KINOKO_PROP(Random, "seed", seed);
+
     // The instance is looked up on every call, since reset() replaces it
     nb::class_<RaceManager> raceManager(system, "RaceManager");
 
@@ -262,6 +276,8 @@ void BindSystem(nb::module_ &system) {
             .def_static("timer", &RaceManagerTimer)
             .def_static("player", &RacePlayer, nb::rv_policy::reference)
             .def_static("timer_manager", &RaceTimerManager, nb::rv_policy::reference)
+            .def_static("random", &RaceRandom, nb::rv_policy::reference,
+                    "The race's random number generator. Its state changes as the race advances")
             .def_static("jugem_point", &RaceJugemPoint, nb::rv_policy::reference)
             .def_static("race_timer", &RaceTimer)
             .def_static("lap_split", &LapSplit, nb::arg("lap"));
