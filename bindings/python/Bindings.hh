@@ -14,9 +14,12 @@
 /// - Look singletons up with @ref CheckedSingleton, so a missing one raises instead of crashing.
 /// - Copy small value types into Python. EGG's math types become tuples (see the end of this
 ///   file); other plain structs can be bound as classes with read-only fields.
+/// - Name things in snake_case. Getters without parameters become properties (@ref KINOKO_PROP,
+///   @ref KINOKO_PTR_PROP); getters with parameters become methods, and indices are range-checked.
 
 #include <Common.hh>
 
+#include <egg/math/BoundBox.hh>
 #include <egg/math/Matrix.hh>
 #include <egg/math/Quat.hh>
 #include <egg/math/Vector.hh>
@@ -27,6 +30,21 @@
 
 namespace nb = nanobind;
 
+/// @brief Binds a getter without parameters as a read-only property that returns a copy
+/// @details Use after a `.`, e.g. `cls.KINOKO_PROP(Kart::KartMove, "speed", speed)`.
+#define KINOKO_PROP(T, name, getter) def_prop_ro(name, [](const T &self) { return self.getter(); })
+
+/// @brief Binds a getter that returns a pointer into game memory as a read-only property
+/// @details Python doesn't own the result, which becomes invalid when the game memory does.
+#define KINOKO_PTR_PROP(T, name, getter) \
+    def_prop_ro(name, [](const T &self) { return self.getter(); }, nb::rv_policy::reference)
+
+/// @brief Binds a getter that returns a reference into game memory as a read-only property
+/// @details Like @ref KINOKO_PTR_PROP, but takes the address of the reference the getter returns,
+/// so Python reads the game's object instead of a copy.
+#define KINOKO_REF_PROP(T, name, getter) \
+    def_prop_ro(name, [](const T &self) { return &self.getter(); }, nb::rv_policy::reference)
+
 namespace Kinoko::Bindings {
 
 /// @brief Gets a singleton's instance, or throws if it doesn't exist
@@ -36,26 +54,26 @@ template <typename T>
 T &CheckedSingleton(const char *name) {
     auto *instance = T::Instance();
     if (!instance) {
-        throw std::runtime_error(std::string(name) +
-                " doesn't exist (has KHostSystem.init() been called?)");
+        throw std::runtime_error(
+                std::string(name) + " doesn't exist (has KHostSystem.init() been called?)");
     }
     return *instance;
 }
+
+/// @brief Throws `IndexError` if there is no player with this index (defined in game/system.cc)
+void CheckPlayerIdx(size_t idx);
 
 // One function per bindings file. module.cc calls them in dependency order, since nanobind needs a
 // base class to be registered before the classes derived from it.
 
 void BindHost(nb::module_ &kinoko, nb::module_ &host); // host.cc
-void BindEgg(nb::module_ &egg);                       // egg/math.cc
-void BindSystem(nb::module_ &system);                 // game/system.cc
-void BindSystemMap(nb::module_ &system);              // game/system/map.cc
-void BindKart(nb::module_ &kart);                     // game/kart.cc
-void BindItem(nb::module_ &item);                     // game/item.cc
-void BindField(nb::module_ &field);                   // game/field.cc
-void BindFieldJugem(nb::module_ &field);              // game/field/jugem.cc
-void BindFieldObj(nb::module_ &field);                // game/field/obj.cc
-void BindRender(nb::module_ &render);                 // game/render.cc
-void BindScene(nb::module_ &scene);                   // game/scene.cc
+void BindCommon(nb::module_ &kinoko);                  // common.cc
+void BindSystem(nb::module_ &system);                  // game/system.cc
+void BindSystemMap(nb::module_ &system);               // game/system/map.cc
+void BindKart(nb::module_ &kart);                      // game/kart.cc
+void BindItem(nb::module_ &item);                      // game/item.cc
+void BindField(nb::module_ &field);                    // game/field.cc
+void BindFieldObj(nb::module_ &field);                 // game/field/obj.cc
 
 } // namespace Kinoko::Bindings
 
@@ -165,6 +183,31 @@ struct type_caster<Kinoko::EGG::Matrix34f> {
     static handle from_cpp(const Value &m, rv_policy, cleanup_list *) noexcept {
         auto row = [&m](size_t r) { return make_tuple(m[r, 0], m[r, 1], m[r, 2], m[r, 3]); };
         return make_tuple(row(0), row(1), row(2)).release();
+    }
+};
+
+template <>
+struct type_caster<Kinoko::EGG::BoundBox3f> {
+    NB_TYPE_CASTER(Kinoko::EGG::BoundBox3f,
+            const_name("tuple[tuple[float, float, float], tuple[float, float, float]]"))
+
+    bool from_python(handle src, uint32_t, cleanup_list *) noexcept {
+        if (!PyTuple_Check(src.ptr()) || PyTuple_GET_SIZE(src.ptr()) != 2) {
+            return false;
+        }
+
+        Kinoko::f32 lo[3], hi[3];
+        if (!LoadFloatTuple(PyTuple_GET_ITEM(src.ptr(), 0), lo, 3) ||
+                !LoadFloatTuple(PyTuple_GET_ITEM(src.ptr(), 1), hi, 3)) {
+            return false;
+        }
+        value.min = Kinoko::EGG::Vector3f(lo[0], lo[1], lo[2]);
+        value.max = Kinoko::EGG::Vector3f(hi[0], hi[1], hi[2]);
+        return true;
+    }
+
+    static handle from_cpp(const Value &b, rv_policy, cleanup_list *) noexcept {
+        return make_tuple(b.min, b.max).release();
     }
 };
 

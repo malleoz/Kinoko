@@ -145,4 +145,31 @@ if(KINOKO_BUILD_PYTHON)
     target_include_directories(_kinoko PRIVATE bindings/python)
     target_link_libraries(_kinoko PRIVATE libkinoko)
     target_link_options(_kinoko PRIVATE "$<$<NOT:$<CONFIG:Debug>>:${TARGET_LD_FLAGS}>")
+
+    # Windows has no system GCC runtime, so embed it rather than depend on
+    # libstdc++/libgcc/libwinpthread DLLs being found at import time.
+    # winpthread needs --whole-archive: GCC appends its own dynamic -lpthread
+    # after everything else, which would otherwise win.
+    if(MINGW)
+        target_link_options(_kinoko PRIVATE -static-libstdc++ -static-libgcc)
+        target_link_libraries(_kinoko PRIVATE -Wl,-Bstatic,--whole-archive -lwinpthread -Wl,--no-whole-archive,-Bdynamic)
+    endif()
+
+    # Type stubs for editors and type checkers, written next to the module.
+    # stubgen imports the module with the same Python it was built for.
+    set(KINOKO_STUB_DIR ${CMAKE_CURRENT_BINARY_DIR}/_kinoko)
+    nanobind_add_stub(_kinoko_stub
+        MODULE _kinoko
+        RECURSIVE
+        OUTPUT_PATH ${CMAKE_CURRENT_BINARY_DIR}
+        OUTPUT
+            ${KINOKO_STUB_DIR}/__init__.pyi
+            ${KINOKO_STUB_DIR}/field.pyi
+            ${KINOKO_STUB_DIR}/host.pyi
+            ${KINOKO_STUB_DIR}/item.pyi
+            ${KINOKO_STUB_DIR}/kart.pyi
+            ${KINOKO_STUB_DIR}/system.pyi
+        PYTHON_PATH $<TARGET_FILE_DIR:_kinoko>
+        DEPENDS _kinoko
+    )
 endif()

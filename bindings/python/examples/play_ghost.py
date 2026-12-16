@@ -37,9 +37,9 @@ class Timer:
 
 @dataclass
 class Ghost:
-    course: int
-    character: int
-    vehicle: int
+    course: kinoko.Course
+    character: kinoko.Character
+    vehicle: kinoko.Vehicle
     drift_is_auto: bool
     race_time: Timer
     lap_times: list[Timer]
@@ -138,9 +138,9 @@ def read_ghost(path: str) -> Ghost:
         inputs.append((buttons, sticks >> 4 & 0xF, sticks & 0xF, trick))
 
     return Ghost(
-        course=word4 >> 2 & 0x3F,
-        character=word8 >> 20 & 0x3F,
-        vehicle=word8 >> 26,
+        course=kinoko.Course(word4 >> 2 & 0x3F),
+        character=kinoko.Character(word8 >> 20 & 0x3F),
+        vehicle=kinoko.Vehicle(word8 >> 26),
         drift_is_auto=bool(wordC >> 17 & 1),
         race_time=Timer.from_rkg(word4),
         lap_times=lap_times,
