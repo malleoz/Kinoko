@@ -1,13 +1,11 @@
 cmake_minimum_required(VERSION 3.15)
 project(Kinoko CXX)
 
-# The flags below are GCC-specific, and Kinoko needs GCC 13.1's C++23 support (see README.md).
-# On macOS, `g++` is Apple clang: install GCC with Homebrew and set CXX=g++-15.
 if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_VERSION VERSION_LESS 13.1)
     message(FATAL_ERROR
         "Kinoko requires GCC 13.1 or newer, but found ${CMAKE_CXX_COMPILER_ID} "
         "${CMAKE_CXX_COMPILER_VERSION} (${CMAKE_CXX_COMPILER}). "
-        "Set CXX to a newer GCC, e.g. CXX=g++-14, and use a fresh build directory.")
+        "Set CXX to g++-14, and use a fresh build directory.")
 endif()
 
 # Compiler and flags
@@ -91,10 +89,12 @@ target_compile_features(libkinoko PUBLIC cxx_std_23)
 target_compile_definitions(libkinoko PUBLIC $<$<CONFIG:Debug>:BUILD_DEBUG>)
 target_compile_options(libkinoko INTERFACE -ffp-contract=off)
 
+# Linux requires that any code inside a shared library must be position-independent
 if(KINOKO_BUILD_PYTHON)
     set_target_properties(libkinoko PROPERTIES POSITION_INDEPENDENT_CODE ON)
 endif()
 
+# Find Python
 set(PYTHON_COMPONENTS Interpreter)
 if(KINOKO_BUILD_PYTHON)
     list(APPEND PYTHON_COMPONENTS Development.Module)
@@ -146,8 +146,6 @@ if(KINOKO_BUILD_PYTHON)
     )
     FetchContent_MakeAvailable(nanobind)
 
-    # Compiled with nanobind's flags rather than COMMON_CXX_FLAGS,
-    # since nanobind requires RTTI and exceptions.
     file(GLOB_RECURSE BINDING_FILES CONFIGURE_DEPENDS
         ${CMAKE_CURRENT_SOURCE_DIR}/bindings/python/*.cc)
     nanobind_add_module(_kinoko ${BINDING_FILES})
@@ -164,11 +162,11 @@ if(KINOKO_BUILD_PYTHON)
     configure_file(${KINOKO_PACKAGE_SRC}/py.typed ${KINOKO_PACKAGE_DIR}/py.typed COPYONLY)
 
     # Windows and macOS have no system GCC runtime: embed it rather than depend on MSYS2's DLLs
-    # or Homebrew's dylibs being found at import time (and Homebrew's moving on `brew upgrade`).
-    # Linux keeps the system libstdc++, which the module was built against.
+    # or Homebrew's dylibs being found at import time.
     if(MINGW OR APPLE)
         target_link_options(_kinoko PRIVATE -static-libstdc++ -static-libgcc)
     endif()
+
     # winpthread needs --whole-archive: GCC appends its own dynamic -lpthread
     # after everything else, which would otherwise win.
     if(MINGW)
@@ -176,7 +174,6 @@ if(KINOKO_BUILD_PYTHON)
     endif()
 
     # Type stubs for editors and type checkers, written next to the module (kinoko/_kinoko/*.pyi).
-    # stubgen imports the module with the same Python it was built for.
     set(KINOKO_STUB_DIR ${KINOKO_PACKAGE_DIR}/_kinoko)
     set(KINOKO_STUBS
         ${KINOKO_STUB_DIR}/__init__.pyi
