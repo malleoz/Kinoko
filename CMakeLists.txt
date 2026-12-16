@@ -139,7 +139,10 @@ if(KINOKO_BUILD_PYTHON)
 
     # Compiled with nanobind's flags rather than COMMON_CXX_FLAGS,
     # since nanobind requires RTTI and exceptions.
-    nanobind_add_module(_kinoko bindings/python/module.cc)
+    file(GLOB_RECURSE BINDING_FILES CONFIGURE_DEPENDS
+        ${CMAKE_CURRENT_SOURCE_DIR}/bindings/python/*.cc)
+    nanobind_add_module(_kinoko ${BINDING_FILES})
+    target_include_directories(_kinoko PRIVATE bindings/python)
     target_link_libraries(_kinoko PRIVATE libkinoko)
     target_link_options(_kinoko PRIVATE "$<$<NOT:$<CONFIG:Debug>>:${TARGET_LD_FLAGS}>")
 endif()
