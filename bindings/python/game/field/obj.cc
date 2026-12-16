@@ -94,6 +94,8 @@
 #include <game/field/ObjectDirector.hh>
 #include <game/field/ObjectFlowTable.hh>
 
+#include <game/system/map/MapdataGeoObj.hh>
+
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/variant.h>
@@ -178,6 +180,10 @@ nb::typed<nb::list, Field::ObjectBirdFollower> BirdFollowers(const Field::Object
         followers.append(nb::cast(follower, nb::rv_policy::reference));
     }
     return followers;
+}
+
+const System::MapdataGeoObj *MapObj(const ObjectBase &self) {
+    return self.mapObj();
 }
 
 } // namespace
@@ -309,6 +315,8 @@ void BindFieldObj(nb::module_ &field) {
             .KINOKO_PROP(ObjectBase, "position", getPosition)
             .def_prop_ro("collision_radius", &CollisionRadius, FLOW_DOC)
             .KINOKO_PTR_PROP(ObjectBase, "rail_interpolator", railInterpolator)
+            .def_prop_ro("map_obj", &MapObj, nb::rv_policy::reference,
+                    "The object's entry in the course KMP, or None if it has none")
             .KINOKO_PROP(ObjectBase, "pos", pos)
             .KINOKO_PROP(ObjectBase, "scale", scale)
             .KINOKO_PROP(ObjectBase, "rot", rot);

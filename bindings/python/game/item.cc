@@ -14,6 +14,17 @@ using Item::ItemDirector;
 using Item::ItemInventory;
 using Item::KartItem;
 
+/// The named flags, collected from the eFlags binding in BindItem()
+std::vector<KartItem::eFlags> s_itemFlags;
+
+bool HasItemFlag(const KartItem &self, KartItem::eFlags flag) {
+    return self.flags().onBit(flag);
+}
+
+nb::typed<nb::set, KartItem::eFlags> ItemFlags(const KartItem &self) {
+    return FlagSet(self.flags(), s_itemFlags);
+}
+
 /// Kinoko only has a non-const getter
 KartItem *DirectorKartItem(size_t idx) {
     auto &itemDirector = CheckedSingleton<ItemDirector>("ItemDirector");
@@ -39,7 +50,17 @@ void BindItem(nb::module_ &item) {
             .KINOKO_PROP(ItemInventory, "current_count", currentCount)
             .KINOKO_PROP(ItemInventory, "id", id);
 
-    nb::class_<KartItem>(item, "KartItem").KINOKO_REF_PROP(KartItem, "inventory", inventory);
+    nb::class_<KartItem> kartItem(item, "KartItem");
+
+    nb::enum_<KartItem::eFlags> flagEnum(kartItem, "eFlags");
+    flagEnum.value("Lockout", KartItem::eFlags::Lockout)
+            .value("ItemButtonHold", KartItem::eFlags::ItemButtonHold)
+            .value("ItemButtonActivation", KartItem::eFlags::ItemButtonActivation);
+    s_itemFlags = EnumMembers<KartItem::eFlags>(flagEnum);
+
+    kartItem.KINOKO_REF_PROP(KartItem, "inventory", inventory)
+            .def("has_flag", &HasItemFlag, nb::arg("flag"), "Checks whether a flag is set")
+            .def_prop_ro("flags", &ItemFlags, "The set of flags that are set");
 
     nb::class_<ItemDirector>(item, "ItemDirector")
             .def_static("kart_item", &DirectorKartItem, nb::arg("idx") = 0,

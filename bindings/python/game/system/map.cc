@@ -11,6 +11,7 @@
 #include <game/system/map/MapdataJugemPoint.hh>
 #include <game/system/map/MapdataPointInfo.hh>
 #include <game/system/map/MapdataStageInfo.hh>
+#include <game/system/map/MapdataStartPoint.hh>
 
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/string.h>
@@ -32,6 +33,7 @@ using System::MapdataGeoObj;
 using System::MapdataJugemPoint;
 using System::MapdataPointInfo;
 using System::MapdataStageInfo;
+using System::MapdataStartPoint;
 
 /// Kinoko returns `nullptr` for a bad index, but the bindings raise instead
 void CheckIdx(size_t idx, size_t count, const char *countName) {
@@ -161,6 +163,12 @@ const MapdataJugemPoint *JugemPoint(u16 idx) {
     return map.getJugemPoint(idx);
 }
 
+const MapdataStartPoint *StartPoint(u16 idx) {
+    const auto &map = Map();
+    CheckIdx(idx, map.getStartPointCount(), "start_point_count");
+    return map.getStartPoint(idx);
+}
+
 const MapdataStageInfo *StageInfo() {
     return Map().getStageInfo();
 }
@@ -182,6 +190,30 @@ const MapdataCheckPointAccessor *CheckPointAccessor() {
 // Getters with an index on the map data classes
 int AreaType(const MapdataAreaBase &self) {
     return static_cast<int>(self.type());
+}
+
+EGG::Vector3f AreaRotation(const MapdataAreaBase &self) {
+    return self.rotation();
+}
+
+s8 AreaRailId(const MapdataAreaBase &self) {
+    return self.railId();
+}
+
+EGG::Vector3f AreaDimensions(const MapdataAreaBase &self) {
+    return self.dimensions();
+}
+
+u8 CheckPointPrevId(const MapdataCheckPoint &self) {
+    return self.prevId();
+}
+
+u8 CheckPointNextId(const MapdataCheckPoint &self) {
+    return self.nextId();
+}
+
+u16 FinishLineCheckpointId(const MapdataCheckPointAccessor &self) {
+    return self.finishLineCheckpointId();
 }
 
 s16 AreaParam(const MapdataAreaBase &self, size_t idx) {
@@ -235,6 +267,7 @@ void BindSystemMap(nb::module_ &system) {
             .def("is_point_in_path", &MapdataCheckPath::isPointInPath, nb::arg("checkpoint_id"))
             .KINOKO_PROP(MapdataCheckPath, "start", start)
             .KINOKO_PROP(MapdataCheckPath, "end", end)
+            .KINOKO_PROP(MapdataCheckPath, "size", size)
             .KINOKO_PROP(MapdataCheckPath, "next", next)
             .KINOKO_PROP(MapdataCheckPath, "prev", prev)
             .KINOKO_PROP(MapdataCheckPath, "depth", depth)
@@ -254,12 +287,21 @@ void BindSystemMap(nb::module_ &system) {
             .KINOKO_PROP(MapdataCheckPoint, "next_count", nextCount)
             .KINOKO_PROP(MapdataCheckPoint, "prev_count", prevCount)
             .KINOKO_PROP(MapdataCheckPoint, "dir", dir)
+            .KINOKO_PROP(MapdataCheckPoint, "left", left)
+            .KINOKO_PROP(MapdataCheckPoint, "right", right)
+            .KINOKO_PROP(MapdataCheckPoint, "midpoint", midpoint)
+            .def_prop_ro("prev_id", &CheckPointPrevId,
+                    "The ID of the previous checkpoint, or 0xFF if first in its path")
+            .def_prop_ro("next_id", &CheckPointNextId,
+                    "The ID of the next checkpoint, or 0xFF if last in its path")
             .KINOKO_PROP(MapdataCheckPoint, "id", id)
             .def("prev_point", &PrevPoint, nb::arg("idx"), nb::rv_policy::reference)
             .def("next_point", &NextPoint, nb::arg("idx"), nb::rv_policy::reference);
 
     nb::class_<MapdataCheckPointAccessor>(system, "MapdataCheckPointAccessor")
-            .KINOKO_PROP(MapdataCheckPointAccessor, "last_kcp_type", lastKcpType);
+            .KINOKO_PROP(MapdataCheckPointAccessor, "last_kcp_type", lastKcpType)
+            .def_prop_ro("finish_line_checkpoint_id", &FinishLineCheckpointId,
+                    "The ID of the finish line checkpoint, or 0xFFFF if there is none");
 
     nb::class_<MapdataGeoObj>(system, "MapdataGeoObj")
             .KINOKO_PROP(MapdataGeoObj, "id", id)
@@ -291,8 +333,19 @@ void BindSystemMap(nb::module_ &system) {
                     "The area's route, or None if it has none")
             .def_prop_ro("type", &AreaType, "The KMP area type (Kinoko only names 3, MovingRoad)")
             .KINOKO_PROP(MapdataAreaBase, "priority", priority)
+            .KINOKO_PROP(MapdataAreaBase, "position", position)
+            .def_prop_ro("rotation", &AreaRotation, "The rotation in degrees")
+            .KINOKO_PROP(MapdataAreaBase, "scale", scale)
+            .def_prop_ro("rail_id", &AreaRailId,
+                    "The index of the area's route, or -1 if it has none")
+            .def_prop_ro("dimensions", &AreaDimensions,
+                    "The half-width (X), height (Y) and half-depth (Z) of the area")
             .def("param", &AreaParam, nb::arg("idx"))
             .KINOKO_PROP(MapdataAreaBase, "index", index);
+
+    nb::class_<MapdataStartPoint>(system, "MapdataStartPoint")
+            .KINOKO_PROP(MapdataStartPoint, "position", position)
+            .KINOKO_PROP(MapdataStartPoint, "rotation", rotation);
 
     nb::class_<MapdataStageInfo>(system, "MapdataStageInfo")
             .KINOKO_PROP(MapdataStageInfo, "pole_position", polePosition)
@@ -325,6 +378,7 @@ void BindSystemMap(nb::module_ &system) {
             .def_static("area_sorted", &AreaSorted, nb::arg("idx"), nb::rv_policy::reference)
             .def_static("point_info", &PointInfo, nb::arg("idx"), nb::rv_policy::reference)
             .def_static("jugem_point", &JugemPoint, nb::arg("idx"), nb::rv_policy::reference)
+            .def_static("start_point", &StartPoint, nb::arg("idx"), nb::rv_policy::reference)
             .def_static("stage_info", &StageInfo, nb::rv_policy::reference,
                     "The stage info, or None if the course has none")
             .def_static("find_checkpath_for_checkpoint", &FindCheckpathForCheckpoint,

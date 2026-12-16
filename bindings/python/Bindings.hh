@@ -27,6 +27,7 @@
 #include <nanobind/nanobind.h>
 
 #include <stdexcept>
+#include <vector>
 
 namespace nb = nanobind;
 
@@ -58,6 +59,29 @@ T &CheckedSingleton(const char *name) {
                 std::string(name) + " doesn't exist (has KHostSystem.init() been called?)");
     }
     return *instance;
+}
+
+/// @brief Collects the members of a bound enum
+/// @details Only these members are reported when @ref FlagSet turns a bitfield into a set.
+template <typename E>
+std::vector<E> EnumMembers(nb::handle enumType) {
+    std::vector<E> members;
+    for (nb::handle member : enumType) {
+        members.push_back(nb::cast<E>(member));
+    }
+    return members;
+}
+
+/// @brief Turns a bitfield into the set of named flags that are on
+template <typename E, typename Bits>
+nb::typed<nb::set, E> FlagSet(const Bits &bits, const std::vector<E> &members) {
+    nb::typed<nb::set, E> flags;
+    for (E flag : members) {
+        if (bits.onBit(flag)) {
+            flags.add(nb::cast(flag));
+        }
+    }
+    return flags;
 }
 
 /// @brief Throws `IndexError` if there is no player with this index (defined in game/system.cc)

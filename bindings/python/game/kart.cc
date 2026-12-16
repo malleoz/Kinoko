@@ -5,8 +5,10 @@
 #include <game/kart/CollisionGroup.hh>
 #include <game/kart/KartAction.hh>
 #include <game/kart/KartBody.hh>
+#include <game/kart/KartBoost.hh>
 #include <game/kart/KartCollide.hh>
 #include <game/kart/KartDynamics.hh>
+#include <game/kart/KartHalfPipe.hh>
 #include <game/kart/KartJump.hh>
 #include <game/kart/KartMove.hh>
 #include <game/kart/KartObject.hh>
@@ -23,6 +25,7 @@
 #include <game/system/KPadController.hh>
 
 #include <nanobind/stl/array.h>
+#include <nanobind/stl/optional.h>
 
 #include <vector>
 
@@ -38,11 +41,14 @@ using Kart::eStatus;
 using Kart::Hitbox;
 using Kart::KartAction;
 using Kart::KartBody;
+using Kart::KartBoost;
 using Kart::KartBurnout;
 using Kart::KartCollide;
 using Kart::KartDynamics;
+using Kart::KartHalfPipe;
 using Kart::KartJump;
 using Kart::KartMove;
+using Kart::KartMoveBike;
 using Kart::KartObjectProxy;
 using Kart::KartParam;
 using Kart::KartPhysics;
@@ -50,6 +56,7 @@ using Kart::KartPullPath;
 using Kart::KartScale;
 using Kart::KartState;
 using Kart::KartSub;
+using Kart::KartSuspensionPhysics;
 using Kart::WheelPhysics;
 
 /// The named members of each flag enum, collected from their bindings in BindKart(). Only these
@@ -57,28 +64,10 @@ using Kart::WheelPhysics;
 std::vector<eStatus> s_statusFlags;
 std::vector<KartCollide::eSurfaceFlags> s_surfaceFlags;
 std::vector<KartAction::eFlags> s_actionFlags;
+std::vector<KartMove::eFlags> s_moveFlags;
+std::vector<KartMove::ePadType> s_padTypes;
 std::vector<KColType> s_kclTypes;
-
-template <typename E>
-std::vector<E> EnumMembers(nb::handle enumType) {
-    std::vector<E> members;
-    for (nb::handle member : enumType) {
-        members.push_back(nb::cast<E>(member));
-    }
-    return members;
-}
-
-/// Turns a bitfield into the set of named flags that are on
-template <typename E, typename Bits>
-nb::typed<nb::set, E> FlagSet(const Bits &bits, const std::vector<E> &members) {
-    nb::typed<nb::set, E> flags;
-    for (E flag : members) {
-        if (bits.onBit(flag)) {
-            flags.add(nb::cast(flag));
-        }
-    }
-    return flags;
-}
+std::vector<System::Trick> s_tricks;
 
 /// Checks a tire or wheel index, since Kinoko doesn't
 void CheckTireIdx(const KartObjectProxy &kart, u16 idx) {
@@ -114,6 +103,22 @@ nb::typed<nb::set, KartAction::eFlags> ActionFlags(const KartAction &self) {
     return FlagSet(self.flags(), s_actionFlags);
 }
 
+bool HasMoveFlag(const KartMove &self, KartMove::eFlags flag) {
+    return self.flags().onBit(flag);
+}
+
+nb::typed<nb::set, KartMove::eFlags> MoveFlags(const KartMove &self) {
+    return FlagSet(self.flags(), s_moveFlags);
+}
+
+bool HasPadType(const KartMove &self, KartMove::ePadType type) {
+    return self.padType().onBit(type);
+}
+
+nb::typed<nb::set, KartMove::ePadType> PadTypes(const KartMove &self) {
+    return FlagSet(self.padType(), s_padTypes);
+}
+
 bool HasClosestFloorFlag(const CollisionData &self, KColType type) {
     return self.closestFloorFlags.onBit(type);
 }
@@ -137,6 +142,21 @@ const WheelPhysics *TirePhysics(const KartObjectProxy &self, u16 idx) {
     return self.tirePhysics(idx);
 }
 
+/// Kinoko doesn't initialize @ref KartJump::m_nextTrick, so it holds leftover memory until the
+/// first trick input
+std::optional<System::Trick> NextTrick(const KartJump &self) {
+    System::Trick trick = self.nextTrick();
+    if (std::find(s_tricks.begin(), s_tricks.end(), trick) == s_tricks.end()) {
+        return std::nullopt;
+    }
+    return trick;
+}
+
+const KartSuspensionPhysics *SuspensionPhysics(const KartObjectProxy &self, u16 idx) {
+    CheckTireIdx(self, idx);
+    return self.suspensionPhysics(idx);
+}
+
 const CollisionData *TireCollisionData(const KartObjectProxy &self, u16 idx) {
     CheckTireIdx(self, idx);
     return &self.collisionData(idx);
@@ -153,11 +173,6 @@ Hitbox *GroupHitbox(CollisionGroup &self, u16 idx) {
         throw std::out_of_range("Hitbox index out of range (see hitbox_count)");
     }
     return &self.hitbox(idx);
-}
-
-/// Kinoko only has a non-const getter
-KartBurnout *MoveBurnout(KartMove &self) {
-    return &self.burnout();
 }
 
 std::array<EGG::Vector3f, 2> BspCuboids(const BSP &self) {
@@ -258,7 +273,8 @@ void BindKart(nb::module_ &kart) {
             .value("AutoDrift", eStatus::AutoDrift);
 
     s_statusFlags = EnumMembers<eStatus>(statusEnum);
-    s_kclTypes = EnumMembers<KColType>(nb::type<KColType>()); // Bound by BindField()
+    s_kclTypes = EnumMembers<KColType>(nb::type<KColType>());         // Bound by BindField()
+    s_tricks = EnumMembers<System::Trick>(nb::type<System::Trick>()); // Bound by BindSystem()
 
     nb::enum_<Kart::TrickType>(kart, "TrickType")
             .value("StuntTrickBasic", Kart::TrickType::StuntTrickBasic)
@@ -276,7 +292,9 @@ void BindKart(nb::module_ &kart) {
 
     // KartJump and KartScale don't publicly derive from KartObjectProxy, so they have no Python
     // base
-    nb::class_<KartJump>(kart, "KartJump")
+    nb::class_<KartJump>(kart, "KartJump",
+            "Tricks. Kinoko sets the per-trick values when a trick starts, so before the first "
+            "trick they may hold leftover memory")
             .KINOKO_PROP(KartJump, "is_boost_ramp_enabled", isBoostRampEnabled)
             .def_prop_ro(
                     "type", [](const KartJump &self) { return self.type(); },
@@ -286,11 +304,73 @@ void BindKart(nb::module_ &kart) {
                     "variant", [](const KartJump &self) { return self.variant(); },
                     "The current trick's variant. Outside a trick (see eStatus.InATrick) this is "
                     "the last trick's variant.")
-            .KINOKO_PROP(KartJump, "trick_delay", trickDelay);
+            .KINOKO_PROP(KartJump, "trick_delay", trickDelay)
+            .def_prop_ro("next_trick", &NextTrick,
+                    "The last trick input received, or None before the first one (Kinoko leaves "
+                    "it unset until then)")
+            .KINOKO_PROP(KartJump, "angle", angle)
+            .KINOKO_PROP(KartJump, "target_angle", targetAngle)
+            .KINOKO_PROP(KartJump, "rot_speed", rotSpeed)
+            .KINOKO_PROP(KartJump, "rot_sign", rotSign)
+            .KINOKO_PROP(KartJump, "decay_rate", decayRate)
+            .KINOKO_PROP(KartJump, "decay_rate_delta", decayRateDelta)
+            .KINOKO_PROP(KartJump, "rot", rot)
+            .KINOKO_PROP(KartJump, "leniency_timer", leniencyTimer)
+            .KINOKO_REF_PROP(KartJump, "properties", properties);
 
-    nb::class_<KartScale>(kart, "KartScale")
-            .KINOKO_PROP(KartScale, "shrink_scale", shrinkScale)
-            .KINOKO_PROP(KartScale, "press_scale", pressScale);
+    nb::class_<KartJump::TrickProperties>(kart, "TrickProperties")
+            .def_ro("init_rot_speed", &KartJump::TrickProperties::initRotSpeed)
+            .def_ro("min_rot_speed", &KartJump::TrickProperties::minRotSpeed)
+            .def_ro("min_decay_rate", &KartJump::TrickProperties::minDecayRate)
+            .def_ro("init_decay_rate_delta", &KartJump::TrickProperties::initDecayRateDelta);
+
+    nb::class_<KartHalfPipe> halfPipe(kart, "KartHalfPipe",
+            "Half-pipe zippers. Kinoko sets the trick and launch values when the kart leaves a "
+            "half-pipe, so before the first one they may hold leftover memory");
+
+    nb::enum_<KartHalfPipe::StuntType>(halfPipe, "StuntType")
+            .value("NoStunt", KartHalfPipe::StuntType::None)
+            .value("Backflip", KartHalfPipe::StuntType::Backflip)
+            .value("Frontflip", KartHalfPipe::StuntType::Frontflip)
+            .value("Side360", KartHalfPipe::StuntType::Side360)
+            .value("Backside", KartHalfPipe::StuntType::Backside)
+            .value("Frontside", KartHalfPipe::StuntType::Frontside)
+            .value("Side720", KartHalfPipe::StuntType::Side720);
+
+    halfPipe.KINOKO_PROP(KartHalfPipe, "touching_zipper", touchingZipper)
+            .KINOKO_PROP(KartHalfPipe, "stunt", stunt)
+            .KINOKO_PROP(KartHalfPipe, "trick", trick)
+            .KINOKO_PROP(KartHalfPipe, "stunt_rot", stuntRot)
+            .KINOKO_PROP(KartHalfPipe, "launch_rot", launchRot)
+            .KINOKO_PROP(KartHalfPipe, "rot_sign", rotSign)
+            .KINOKO_PROP(KartHalfPipe, "next_sign", nextSign)
+            .KINOKO_PROP(KartHalfPipe, "leniency_timer", leniencyTimer)
+            .KINOKO_PROP(KartHalfPipe, "attempted_trick_timer", attemptedTrickTimer)
+            .KINOKO_PROP(KartHalfPipe, "landing_boost_delay_timer", landingBoostDelayTimer)
+            .KINOKO_PROP(KartHalfPipe, "last_pos", lastPos);
+
+    nb::class_<KartScale> scale(kart, "KartScale");
+
+    nb::enum_<KartScale::CrushState>(scale, "CrushState")
+            .value("NoCrush", KartScale::CrushState::None)
+            .value("Crush", KartScale::CrushState::Crush)
+            .value("Uncrush", KartScale::CrushState::Uncrush);
+
+    nb::enum_<KartScale::ThunderScaleType>(scale, "ThunderScaleType")
+            .value("NoScale", KartScale::ThunderScaleType::None)
+            .value("ScaleUp", KartScale::ThunderScaleType::ScaleUp)
+            .value("ScaleDown", KartScale::ThunderScaleType::ScaleDown)
+            .value("ScaleMegaUp", KartScale::ThunderScaleType::ScaleMegaUp)
+            .value("ScaleMegaDown", KartScale::ThunderScaleType::ScaleMegaDown);
+
+    scale.KINOKO_PROP(KartScale, "shrink_scale", shrinkScale)
+            .KINOKO_PROP(KartScale, "press_scale", pressScale)
+            .KINOKO_PROP(KartScale, "shrink_type", shrinkType)
+            .KINOKO_PROP(KartScale, "is_calc_shrink", isCalcShrink)
+            .KINOKO_PROP(KartScale, "shrink_anm_frame", shrinkAnmFrame)
+            .KINOKO_PROP(KartScale, "crush_state", crushState)
+            .KINOKO_PROP(KartScale, "is_calc_crush", isCalcCrush)
+            .KINOKO_PROP(KartScale, "uncrush_anm_frame", uncrushAnmFrame);
 
     nb::class_<WheelPhysics>(kart, "WheelPhysics")
             .KINOKO_PROP(WheelPhysics, "pos", pos)
@@ -301,9 +381,30 @@ void BindKart(nb::module_ &kart) {
             .KINOKO_PROP(WheelPhysics, "wheel_edge_pos", wheelEdgePos)
             .KINOKO_PTR_PROP(WheelPhysics, "hitbox_group", hitboxGroup)
             .KINOKO_PROP(WheelPhysics, "effective_radius", effectiveRadius)
-            .def_prop_ro("is_overtravel", &IsOvertravel);
+            .def_prop_ro("is_overtravel", &IsOvertravel)
+            .KINOKO_PROP(WheelPhysics, "last_pos", lastPos)
+            .KINOKO_PROP(WheelPhysics, "col_vel", colVel)
+            .KINOKO_PROP(WheelPhysics, "target_effective_radius", targetEffectiveRadius);
 
-    nb::class_<KartBurnout>(kart, "KartBurnout").KINOKO_PROP(KartBurnout, "yaw", yaw);
+    nb::class_<KartSuspensionPhysics> suspPhysics(kart, "KartSuspensionPhysics");
+
+    nb::enum_<KartSuspensionPhysics::TireType>(suspPhysics, "TireType")
+            .value("Kart", KartSuspensionPhysics::TireType::Kart)
+            .value("KartReflected", KartSuspensionPhysics::TireType::KartReflected)
+            .value("Bike", KartSuspensionPhysics::TireType::Bike);
+
+    suspPhysics.KINOKO_PROP(KartSuspensionPhysics, "tire_type", tireType)
+            .KINOKO_PROP(KartSuspensionPhysics, "max_travel_scaled", maxTravelScaled)
+            .KINOKO_PROP(KartSuspensionPhysics, "bottom_dir", bottomDir);
+
+    nb::class_<KartBurnout>(kart, "KartBurnout",
+            "Start boost burnouts. Kinoko sets timer, phase and amplitude when a burnout "
+            "starts, so they only mean something while is_active is True")
+            .KINOKO_PROP(KartBurnout, "yaw", yaw)
+            .KINOKO_PROP(KartBurnout, "is_active", isActive)
+            .KINOKO_PROP(KartBurnout, "timer", timer)
+            .KINOKO_PROP(KartBurnout, "phase", phase)
+            .KINOKO_PROP(KartBurnout, "amplitude", amplitude);
 
     // Parameters loaded for the character and vehicle, which don't change during a race
     nb::class_<BSP> bsp(kart, "BSP");
@@ -448,14 +549,16 @@ void BindKart(nb::module_ &kart) {
             .KINOKO_PROP(CollisionGroup, "bounding_radius", boundingRadius)
             .KINOKO_PROP(CollisionGroup, "hitbox_count", hitboxCount)
             .def("hitbox", &GroupHitbox, nb::arg("idx"), nb::rv_policy::reference)
-            .KINOKO_REF_PROP(CollisionGroup, "collision_data", collisionData);
+            .KINOKO_REF_PROP(CollisionGroup, "collision_data", collisionData)
+            .KINOKO_PROP(CollisionGroup, "hitbox_scale", hitboxScale);
 
     nb::class_<KartPullPath>(kart, "KartPullPath")
             .KINOKO_PROP(KartPullPath, "incoming_idx", incomingIdx)
             .KINOKO_PROP(KartPullPath, "pull_direction", pullDirection)
             .KINOKO_PROP(KartPullPath, "pull_speed", pullSpeed)
             .KINOKO_PROP(KartPullPath, "max_pull_speed", maxPullSpeed)
-            .KINOKO_PROP(KartPullPath, "road_speed_decay", roadSpeedDecay);
+            .KINOKO_PROP(KartPullPath, "road_speed_decay", roadSpeedDecay)
+            .KINOKO_PROP(KartPullPath, "area_id", areaId);
 
     nb::class_<KartCollide> collide(kart, "KartCollide");
 
@@ -485,9 +588,35 @@ void BindKart(nb::module_ &kart) {
             .KINOKO_PROP(KartCollide, "sum_hitbox_bottom_height_floor_only",
                     sumHitboxBottomHeightFloorOnly)
             .KINOKO_PROP(KartCollide, "num_floor_only_collisions", numFloorOnlyCollisions)
-            .KINOKO_PROP(KartCollide, "col_perpendicularity", colPerpendicularity);
+            .KINOKO_PROP(KartCollide, "col_perpendicularity", colPerpendicularity)
+            .KINOKO_PROP(KartCollide, "respawn_timer", respawnTimer)
+            .KINOKO_PROP(KartCollide, "solid_oob_timer", solidOobTimer)
+            .KINOKO_PROP(KartCollide, "shrink_timer", shrinkTimer)
+            .KINOKO_PROP(KartCollide, "pole_ang_vel_timer", poleAngVelTimer)
+            .KINOKO_PROP(KartCollide, "pole_yaw", poleYaw)
+            .KINOKO_PROP(KartCollide, "total_reaction_wall_nrm", totalReactionWallNrm)
+            .KINOKO_PROP(KartCollide, "smoothed_back", smoothedBack);
 
-    nb::class_<KartAction> action(kart, "KartAction");
+    nb::enum_<Kart::Action>(kart, "Action")
+            .value("NoAction", Kart::Action::None)
+            .value("SpinOnce", Kart::Action::SpinOnce)
+            .value("SpinTwice", Kart::Action::SpinTwice)
+            .value("ForwardLaunch", Kart::Action::ForwardLaunch)
+            .value("AwayFlipOnce", Kart::Action::AwayFlipOnce)
+            .value("AwayFlipTwice", Kart::Action::AwayFlipTwice)
+            .value("Sideways", Kart::Action::Sideways)
+            .value("LaunchSpinLoseItem", Kart::Action::LaunchSpinLoseItem)
+            .value("ExplosionLoseItem", Kart::Action::ExplosionLoseItem)
+            .value("HighLaunchLoseItem", Kart::Action::HighLaunchLoseItem)
+            .value("FireSpin", Kart::Action::FireSpin)
+            .value("LongCrushLoseItem", Kart::Action::LongCrushLoseItem)
+            .value("ShortCrushLoseItem", Kart::Action::ShortCrushLoseItem)
+            .value("SpinShrink", Kart::Action::SpinShrink)
+            .value("CrushRespawn", Kart::Action::CrushRespawn);
+
+    nb::class_<KartAction> action(kart, "KartAction",
+            "Spinouts, launches and crushes. Kinoko sets the per-action values when an action "
+            "starts, so while current_action is NoAction they may hold leftover memory");
 
     nb::enum_<KartAction::eFlags> actionEnum(action, "eFlags");
     actionEnum.value("Landing", KartAction::eFlags::Landing)
@@ -497,7 +626,30 @@ void BindKart(nb::module_ &kart) {
     s_actionFlags = EnumMembers<KartAction::eFlags>(actionEnum);
 
     action.def("has_flag", &HasActionFlag, nb::arg("flag"), "Checks whether an action flag is set")
-            .def_prop_ro("flags", &ActionFlags, "The set of action flags that are set");
+            .def_prop_ro("flags", &ActionFlags, "The set of action flags that are set")
+            .KINOKO_PROP(KartAction, "current_action", currentAction)
+            .KINOKO_PROP(KartAction, "frame", frame)
+            .KINOKO_PROP(KartAction, "priority", priority)
+            .KINOKO_PROP(KartAction, "crush_action_duration", crushActionDuration)
+            .KINOKO_PROP(KartAction, "rot_angle", rotAngle)
+            .KINOKO_PROP(KartAction, "rot_ang_vel", rotAngVel)
+            .KINOKO_PROP(KartAction, "final_rot_angle", finalRotAngle)
+            .KINOKO_PROP(KartAction, "rotation", rotation)
+            .KINOKO_PROP(KartAction, "rot_axis", rotAxis)
+            .KINOKO_PROP(KartAction, "rotation_side", rotationSide)
+            .KINOKO_PROP(KartAction, "decay_rate", decayRate)
+            .KINOKO_PROP(KartAction, "decay_rate_delta", decayRateDelta)
+            .KINOKO_PROP(KartAction, "pitch", pitch)
+            .KINOKO_PROP(KartAction, "pitch_rot_vel", pitchRotVel)
+            .KINOKO_PROP(KartAction, "pitch_traveled", pitchTraveled)
+            .KINOKO_PROP(KartAction, "wobble_phase", wobblePhase)
+            .KINOKO_PROP(KartAction, "flip_bounce_frames", flipBounceFrames)
+            .KINOKO_PROP(KartAction, "landing_rot_angle", landingRotAngle)
+            .KINOKO_PROP(KartAction, "ground_start_launch_timer", groundStartLaunchTimer)
+            .KINOKO_PROP(KartAction, "launch_dir", launchDir)
+            .KINOKO_PROP(KartAction, "hit_depth", hitDepth)
+            .KINOKO_PROP(KartAction, "collider_velocity", colliderVelocity)
+            .KINOKO_PROP(KartAction, "up", up);
 
     // Physics
     nb::class_<KartPhysics>(kart, "KartPhysics")
@@ -508,15 +660,75 @@ void BindKart(nb::module_ &kart) {
             .KINOKO_PROP(KartPhysics, "y_axis", yAxis)
             .KINOKO_PROP(KartPhysics, "z_axis", zAxis)
             .KINOKO_PROP(KartPhysics, "pos", pos)
-            .KINOKO_PROP(KartPhysics, "half_length", halfLength);
+            .KINOKO_PROP(KartPhysics, "half_length", halfLength)
+            .KINOKO_PROP(KartPhysics, "velocity", velocity)
+            .KINOKO_PROP(KartPhysics, "moving_obj_vel", movingObjVel)
+            .KINOKO_PROP(KartPhysics, "moving_road_vel", movingRoadVel)
+            .KINOKO_PROP(KartPhysics, "decaying_stunt_rot", decayingStuntRot)
+            .KINOKO_PROP(KartPhysics, "instantaneous_stunt_rot", instantaneousStuntRot)
+            .KINOKO_PROP(KartPhysics, "stunt_rot", stuntRot)
+            .KINOKO_PROP(KartPhysics, "decaying_extra_rot", decayingExtraRot)
+            .KINOKO_PROP(KartPhysics, "instantaneous_extra_rot", instantaneousExtraRot)
+            .KINOKO_PROP(KartPhysics, "extra_rot", extraRot);
 
     nb::class_<KartBody>(kart, "KartBody")
             .KINOKO_PTR_PROP(KartBody, "physics", physics)
-            .KINOKO_PROP(KartBody, "sink_depth", sinkDepth);
+            .KINOKO_PROP(KartBody, "sink_depth", sinkDepth)
+            .KINOKO_PROP(KartBody, "lean_angle", leanAngle)
+            .KINOKO_PROP(KartBody, "target_sink_depth", targetSinkDepth);
 
-    nb::class_<KartSub>(kart, "KartSub").KINOKO_PROP(KartSub, "susp_scale", suspScale);
+    nb::class_<KartSub>(kart, "KartSub")
+            .KINOKO_PROP(KartSub, "susp_scale", suspScale)
+            .KINOKO_PROP(KartSub, "max_susp_overtravel", maxSuspOvertravel)
+            .KINOKO_PROP(KartSub, "min_susp_overtravel", minSuspOvertravel)
+            .KINOKO_PROP(KartSub, "floor_collision_count", floorCollisionCount)
+            .KINOKO_PROP(KartSub, "moving_obj_collision_count", movingObjCollisionCount)
+            .KINOKO_PROP(KartSub, "moving_water_collision_count", movingWaterCollisionCount)
+            .KINOKO_PROP(KartSub, "obj_vel", objVel)
+            .KINOKO_PROP(KartSub, "side_collision_timer", sideCollisionTimer)
+            .def_prop_ro("col_perpendicularity", &KartSub::colPerpendicularity,
+                    "Dot product between floor and colliding wall normals. Kinoko only sets it "
+                    "on a wall collision, so before the first one it may hold leftover memory");
+
+    nb::class_<KartBoost> boost(kart, "KartBoost");
+
+    nb::enum_<KartBoost::Type>(boost, "Type")
+            .value("MiniTurbo", KartBoost::Type::MiniTurbo)
+            .value("MushroomAndBoostPanel", KartBoost::Type::MushroomAndBoostPanel)
+            .value("TrickAndZipper", KartBoost::Type::TrickAndZipper);
+
+    boost.KINOKO_PROP(KartBoost, "multiplier", multiplier)
+            .KINOKO_PROP(KartBoost, "acceleration", acceleration)
+            .def_prop_ro("speed_limit", &KartBoost::speedLimit,
+                    "The maximum speed while boosting, or -1 if there is no limit")
+            .def("timer", &KartBoost::timer, nb::arg("type"),
+                    "The remaining frames of a boost type")
+            .def("is_active", &KartBoost::isActive, nb::arg("type"),
+                    "Checks whether a boost type is active");
 
     nb::class_<KartMove> move(kart, "KartMove");
+
+    nb::enum_<KartMove::ePadType> padEnum(move, "ePadType");
+    padEnum.value("BoostPanel", KartMove::ePadType::BoostPanel)
+            .value("BoostRamp", KartMove::ePadType::BoostRamp)
+            .value("JumpPad", KartMove::ePadType::JumpPad);
+    s_padTypes = EnumMembers<KartMove::ePadType>(padEnum);
+
+    nb::enum_<KartMove::eFlags> moveEnum(move, "eFlags");
+    moveEnum.value("Respawned", KartMove::eFlags::Respawned)
+            .value("DriftReset", KartMove::eFlags::DriftReset)
+            .value("SsmtCharged", KartMove::eFlags::SsmtCharged)
+            .value("LaunchBoost", KartMove::eFlags::LaunchBoost)
+            .value("SsmtLeeway", KartMove::eFlags::SsmtLeeway)
+            .value("TrickableSurface", KartMove::eFlags::TrickableSurface)
+            .value("WallBounce", KartMove::eFlags::WallBounce);
+    s_moveFlags = EnumMembers<KartMove::eFlags>(moveEnum);
+
+    nb::enum_<KartMove::DrivingDirection>(move, "DrivingDirection")
+            .value("Forwards", KartMove::DrivingDirection::Forwards)
+            .value("Braking", KartMove::DrivingDirection::Braking)
+            .value("WaitingForBackwards", KartMove::DrivingDirection::WaitingForBackwards)
+            .value("Backwards", KartMove::DrivingDirection::Backwards);
 
     // ChargedMt and ChargingSmt share a value, so Python treats ChargingSmt as an alias
     nb::enum_<KartMove::DriftState>(move, "DriftState")
@@ -528,7 +740,9 @@ void BindKart(nb::module_ &kart) {
 
     move.KINOKO_PTR_PROP(KartMove, "jump", jump)
             .KINOKO_PTR_PROP(KartMove, "kart_scale", kartScale)
-            .def_prop_ro("burnout", &MoveBurnout, nb::rv_policy::reference)
+            .KINOKO_PTR_PROP(KartMove, "half_pipe", halfPipe)
+            .KINOKO_REF_PROP(KartMove, "burnout", burnout)
+            .KINOKO_REF_PROP(KartMove, "boost", boost)
             .KINOKO_PROP(KartMove, "drift_state", driftState)
             .KINOKO_PROP(KartMove, "mt_charge", mtCharge)
             .KINOKO_PROP(KartMove, "kcl_speed_factor", kclSpeedFactor)
@@ -554,7 +768,78 @@ void BindKart(nb::module_ &kart) {
             .KINOKO_PROP(KartMove, "hop_pos_y", hopPosY)
             .KINOKO_PROP(KartMove, "respawn_boost_timer", respawnBoostTimer)
             .KINOKO_PROP(KartMove, "respawn_post_land_timer", respawnPostLandTimer)
-            .KINOKO_PROP(KartMove, "lean_rot", leanRot);
+            .KINOKO_PROP(KartMove, "lean_rot", leanRot)
+            .def("has_pad_type", &HasPadType, nb::arg("type"),
+                    "Checks whether the kart is interacting with a type of pad or ramp")
+            .def_prop_ro("pad_types", &PadTypes,
+                    "The set of pad and ramp types the kart is interacting with")
+            .def("has_flag", &HasMoveFlag, nb::arg("flag"), "Checks whether a movement flag is set")
+            .def_prop_ro("flags", &MoveFlags, "The set of movement flags that are set")
+            .KINOKO_PROP(KartMove, "base_speed", baseSpeed)
+            .KINOKO_PROP(KartMove, "last_speed", lastSpeed)
+            .KINOKO_PROP(KartMove, "speed_drag_multiplier", speedDragMultiplier)
+            .KINOKO_PROP(KartMove, "landing_dir", landingDir)
+            .KINOKO_PROP(KartMove, "dir_diff", dirDiff)
+            .KINOKO_PROP(KartMove, "has_landing_dir", hasLandingDir)
+            .KINOKO_PROP(KartMove, "outside_drift_angle", outsideDriftAngle)
+            .KINOKO_PROP(KartMove, "landing_angle", landingAngle)
+            .KINOKO_PROP(KartMove, "outside_drift_last_dir", outsideDriftLastDir)
+            .KINOKO_PROP(KartMove, "kcl_wheel_speed_factor", kclWheelSpeedFactor)
+            .KINOKO_PROP(KartMove, "kcl_wheel_rot_factor", kclWheelRotFactor)
+            .KINOKO_PROP(KartMove, "hop_frame", hopFrame)
+            .KINOKO_PROP(KartMove, "hop_up", hopUp)
+            .KINOKO_PROP(KartMove, "hop_dir", hopDir)
+            .KINOKO_PROP(KartMove, "diving_rot", divingRot)
+            .KINOKO_PROP(KartMove, "stand_still_boost_rot", standStillBoostRot)
+            .KINOKO_PROP(KartMove, "smt_charge", smtCharge)
+            .KINOKO_PROP(KartMove, "outside_drift_bonus", outsideDriftBonus)
+            .KINOKO_PROP(KartMove, "zipper_boost_timer", zipperBoostTimer)
+            .KINOKO_PROP(KartMove, "zipper_boost_duration", zipperBoostDuration)
+            .KINOKO_PROP(KartMove, "offroad_invincibility_timer", offroadInvincibilityTimer)
+            .KINOKO_PROP(KartMove, "ssmt_charge", ssmtCharge)
+            .KINOKO_PROP(KartMove, "ssmt_leeway_timer", ssmtLeewayTimer)
+            .KINOKO_PROP(KartMove, "ssmt_disable_accel_timer", ssmtDisableAccelTimer)
+            .KINOKO_PROP(KartMove, "real_turn", realTurn)
+            .KINOKO_PROP(KartMove, "weighted_turn", weightedTurn)
+            .KINOKO_PROP(KartMove, "shock_speed_multiplier", shockSpeedMultiplier)
+            .KINOKO_PROP(KartMove, "mushroom_boost_timer", mushroomBoostTimer)
+            .KINOKO_PROP(KartMove, "shock_timer", shockTimer)
+            .KINOKO_PROP(KartMove, "crush_timer", crushTimer)
+            .KINOKO_PROP(KartMove, "non_zipper_airtime", nonZipperAirtime)
+            .KINOKO_PROP(KartMove, "jump_pad_min_speed", jumpPadMinSpeed)
+            .KINOKO_PROP(KartMove, "jump_pad_max_speed", jumpPadMaxSpeed)
+            .KINOKO_PROP(KartMove, "jump_pad_boost_multiplier", jumpPadBoostMultiplier)
+            .KINOKO_PROP(KartMove, "jump_pad_soft_speed_limit", jumpPadSoftSpeedLimit)
+            .KINOKO_PROP(KartMove, "ramp_boost_timer", rampBoostTimer)
+            .KINOKO_PROP(KartMove, "auto_drift_angle", autoDriftAngle)
+            .KINOKO_PROP(KartMove, "auto_drift_start_frame_counter", autoDriftStartFrameCounter)
+            .KINOKO_PROP(KartMove, "cannon_length", cannonLength)
+            .KINOKO_PROP(KartMove, "cannon_entry_pos", cannonEntryPos)
+            .KINOKO_PROP(KartMove, "cannon_dir", cannonDir)
+            .KINOKO_PROP(KartMove, "cannon_orthog", cannonOrthog)
+            .KINOKO_PROP(KartMove, "cannon_progress", cannonProgress)
+            .KINOKO_PROP(KartMove, "hop_vel_y", hopVelY)
+            .KINOKO_PROP(KartMove, "time_in_respawn", timeInRespawn)
+            .KINOKO_PROP(KartMove, "respawn_pre_land_timer", respawnPreLandTimer)
+            .KINOKO_PROP(KartMove, "bump_timer", bumpTimer)
+            .KINOKO_PROP(KartMove, "driving_direction", drivingDirection)
+            .def_prop_ro("backwards_allow_counter", &KartMove::backwardsAllowCounter,
+                    "Frames spent waiting to reverse. Kinoko only sets it once driving_direction "
+                    "becomes WaitingForBackwards, so it holds leftover memory until then")
+            .KINOKO_PROP(KartMove, "raw_turn", rawTurn);
+
+    // Bikes' KartMove is a KartMoveBike, which KartObjectProxy.move returns as its own type
+    nb::class_<KartMoveBike, KartMove>(kart, "KartMoveBike")
+            .KINOKO_PROP(KartMoveBike, "lean_rot_cap", leanRotCap)
+            .KINOKO_PROP(KartMoveBike, "lean_rot_inc", leanRotInc)
+            .KINOKO_PROP(KartMoveBike, "wheelie_rot", wheelieRot)
+            .KINOKO_PROP(KartMoveBike, "max_wheelie_rot", maxWheelieRot)
+            .KINOKO_PROP(KartMoveBike, "wheelie_frames", wheelieFrames)
+            .KINOKO_PROP(KartMoveBike, "wheelie_cooldown", wheelieCooldown)
+            .KINOKO_PROP(KartMoveBike, "wheelie_rot_dec", wheelieRotDec)
+            .KINOKO_PROP(KartMoveBike, "auto_hard_stick_x_frames", autoHardStickXFrames)
+            .KINOKO_PROP(KartMoveBike, "can_wheelie", canWheelie)
+            .KINOKO_PROP(KartMoveBike, "wheelie_rot_factor", wheelieRotFactor);
 
     nb::class_<KartState>(kart, "KartState")
             .KINOKO_PROP(KartState, "is_drifting", isDrifting)
@@ -569,6 +854,9 @@ void BindKart(nb::module_ &kart) {
             .KINOKO_PROP(KartState, "start_boost_charge", startBoostCharge)
             .KINOKO_PROP(KartState, "wall_bonk_timer", wallBonkTimer)
             .KINOKO_PROP(KartState, "trickable_timer", trickableTimer)
+            .KINOKO_PROP(KartState, "hwg_timer", hwgTimer)
+            .KINOKO_PROP(KartState, "half_pipe_invisibility_timer", halfPipeInvisibilityTimer)
+            .KINOKO_PROP(KartState, "start_boost_idx", startBoostIdx)
             .def("has_status", &HasStatus<KartState>, nb::arg("flag"),
                     "Checks whether a status flag is set")
             .def_prop_ro("status", &StatusFlags<KartState>, "The set of status flags that are set");
@@ -588,7 +876,21 @@ void BindKart(nb::module_ &kart) {
             .KINOKO_PROP(KartDynamics, "moving_obj_vel", movingObjVel)
             .KINOKO_PROP(KartDynamics, "moving_road_vel", movingRoadVel)
             .KINOKO_PROP(KartDynamics, "ang_vel2", angVel2)
-            .KINOKO_PROP(KartDynamics, "heading_ext_vel", headingExtVel);
+            .KINOKO_PROP(KartDynamics, "heading_ext_vel", headingExtVel)
+            .KINOKO_PROP(KartDynamics, "inertia_tensor", inertiaTensor)
+            .KINOKO_PROP(KartDynamics, "acceleration", acceleration)
+            .KINOKO_PROP(KartDynamics, "speed_norm", speedNorm)
+            .KINOKO_PROP(KartDynamics, "total_torque", totalTorque)
+            .KINOKO_PROP(KartDynamics, "stunt_rot", stuntRot)
+            .KINOKO_PROP(KartDynamics, "extra_rot", extraRot)
+            .KINOKO_PROP(KartDynamics, "up", up)
+            .KINOKO_PROP(KartDynamics, "stabilization_factor", stabilizationFactor)
+            .KINOKO_PROP(KartDynamics, "stabilize_up", stabilizeUp)
+            .KINOKO_PROP(KartDynamics, "ang_vel0_y_factor", angVel0YFactor)
+            .KINOKO_PROP(KartDynamics, "scale", scale)
+            .KINOKO_PROP(KartDynamics, "is_force_upright", isForceUpright)
+            .KINOKO_PROP(KartDynamics, "no_gravity", noGravity)
+            .KINOKO_PROP(KartDynamics, "kill_ext_vel_y", killExtVelY);
 
     nb::class_<KartObjectProxy>(kart, "KartObjectProxy")
             // Subsystems
@@ -596,6 +898,7 @@ void BindKart(nb::module_ &kart) {
             .KINOKO_PTR_PROP(KartObjectProxy, "state", state)
             .KINOKO_PTR_PROP(KartObjectProxy, "dynamics", dynamics)
             .KINOKO_PTR_PROP(KartObjectProxy, "jump", jump)
+            .KINOKO_PTR_PROP(KartObjectProxy, "half_pipe", halfPipe)
             .KINOKO_PTR_PROP(KartObjectProxy, "action", action)
             .KINOKO_PTR_PROP(KartObjectProxy, "body", body)
             .KINOKO_PTR_PROP(KartObjectProxy, "collide", collide)
@@ -651,6 +954,7 @@ void BindKart(nb::module_ &kart) {
             .def("wheel_pos", &WheelPos, nb::arg("idx"))
             .def("wheel_edge_pos", &WheelEdgePos, nb::arg("idx"))
             .def("tire_physics", &TirePhysics, nb::arg("idx"), nb::rv_policy::reference)
+            .def("suspension_physics", &SuspensionPhysics, nb::arg("idx"), nb::rv_policy::reference)
 
             // Collision
             .KINOKO_REF_PROP(KartObjectProxy, "collision_data", collisionData)

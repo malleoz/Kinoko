@@ -2,6 +2,7 @@
 
 #include "Bindings.hh"
 
+#include <game/system/GhostFile.hh>
 #include <game/system/KPadController.hh>
 #include <game/system/KPadDirector.hh>
 #include <game/system/RaceConfig.hh>
@@ -14,12 +15,17 @@
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/string.h>
 
+#include <egg/core/Decomp.hh>
+
+#include <algorithm>
+#include <cstring>
 #include <format>
 #include <vector>
 
 namespace Kinoko::Bindings {
 
 using System::eButton;
+using System::GhostFile;
 using System::KPad;
 using System::KPadController;
 using System::KPadDirector;
@@ -27,6 +33,10 @@ using System::RaceConfig;
 using System::RaceInputState;
 using System::RaceManager;
 using System::Random;
+using System::RawGhostFile;
+using System::RKG_HEADER_SIZE;
+using System::RKG_MAX_FILE_SIZE;
+using System::RKG_UNCOMPRESSED_INPUT_DATA_SECTION_SIZE;
 using System::Timer;
 using System::TimerManager;
 
@@ -104,6 +114,139 @@ const TimerManager *RaceTimerManager() {
     return &CheckedRaceManager().timerManager();
 }
 
+u16 IntroTimer() {
+    return CheckedRaceManager().introTimer();
+}
+
+/// @brief A parsed ghost, together with the raw file its input pointer refers to
+struct LoadedGhost {
+    explicit LoadedGhost(const u8 *rkg) : raw(rkg), file(raw) {}
+
+    RawGhostFile raw;
+    GhostFile file;
+};
+
+/// @brief Reads the next byte of Yaz-compressed data, or throws if the data ends early
+u8 NextYazByte(const u8 *src, size_t size, size_t &idx) {
+    if (idx >= size) {
+        throw std::invalid_argument("The ghost's compressed input data is truncated");
+    }
+    return src[idx++];
+}
+
+/// @brief Walks Yaz-compressed data without writing it, so that malformed data raises instead of
+/// reaching the PANIC in EGG::Decomp::DecodeSZS()
+void CheckYaz(const u8 *src, size_t size, s32 expandSize) {
+    size_t srcIdx = 0x10;
+    u8 code = 0;
+    u8 byte = 0;
+
+    for (s32 destIdx = 0; destIdx < expandSize; code >>= 1) {
+        if (!code) {
+            code = 0x80;
+            byte = NextYazByte(src, size, srcIdx);
+        }
+
+        if (byte & code) {
+            NextYazByte(src, size, srcIdx);
+            ++destIdx;
+            continue;
+        }
+
+        s32 dist = NextYazByte(src, size, srcIdx) << 8;
+        dist |= NextYazByte(src, size, srcIdx);
+        s32 runSrcIdx = destIdx - (dist & 0xfff);
+        s32 runLen = (dist >> 12) == 0 ? NextYazByte(src, size, srcIdx) + 0x12 : (dist >> 12) + 2;
+        if (runSrcIdx < 1 || destIdx + runLen > expandSize) {
+            throw std::invalid_argument("The ghost's compressed input data is malformed");
+        }
+        destIdx += runLen;
+    }
+}
+
+/// @brief Validates an RKG file and copies it into a buffer that RawGhostFile can read in full
+/// @details Kinoko aborts the process on an invalid ghost, so everything it would reject is checked
+/// here first. RawGhostFile copies RKG_MAX_FILE_SIZE bytes from an uncompressed ghost, so the copy
+/// is zero-padded to at least that size.
+std::vector<u8> CheckedRkg(nb::bytes data) {
+    const u8 *src = static_cast<const u8 *>(data.data());
+    size_t size = data.size();
+
+    if (size < RKG_HEADER_SIZE) {
+        throw std::invalid_argument("The data is too short to be an RKG file");
+    }
+    if (!RawGhostFile::IsValid(src)) {
+        throw std::invalid_argument("Invalid RKG header");
+    }
+
+    u32 course = parse<u32>(*reinterpret_cast<const u32 *>(src + 0x4)) >> 0x2 & 0x3F;
+    if (course > static_cast<u32>(Course::GBA_Shy_Guy_Beach)) {
+        throw std::invalid_argument("The ghost's course is not a race course");
+    }
+
+    if (RawGhostFile::IsCompressed(src)) {
+        // The header is followed by the compressed size (4 bytes), then the Yaz data
+        constexpr size_t YAZ_OFFSET = RKG_HEADER_SIZE + 0x4;
+        if (size < YAZ_OFFSET + 0x10) {
+            throw std::invalid_argument("The ghost's compressed input data is truncated");
+        }
+
+        const u8 *yaz = src + YAZ_OFFSET;
+        s32 expandSize = EGG::Decomp::GetExpandSize(yaz);
+        if (expandSize <= 0 ||
+                static_cast<u32>(expandSize) > RKG_UNCOMPRESSED_INPUT_DATA_SECTION_SIZE) {
+            throw std::invalid_argument("The ghost's compressed input data has an invalid size");
+        }
+        CheckYaz(yaz, size - YAZ_OFFSET, expandSize);
+    }
+
+    std::vector<u8> buffer(std::max(size, RKG_MAX_FILE_SIZE), 0);
+    std::memcpy(buffer.data(), src, size);
+    return buffer;
+}
+
+void InitGhost(LoadedGhost *self, nb::bytes data) {
+    std::vector<u8> buffer = CheckedRkg(data);
+    new (self) LoadedGhost(buffer.data());
+}
+
+Timer GhostRaceTimer(const LoadedGhost &self) {
+    return self.file.raceTimer();
+}
+
+constexpr size_t GHOST_LAP_COUNT = 5;
+
+Timer GhostLapTimer(const LoadedGhost &self, size_t idx) {
+    if (idx >= GHOST_LAP_COUNT) {
+        throw std::out_of_range("Lap timer index out of range (0 to 4)");
+    }
+    return self.file.lapTimer(idx);
+}
+
+std::array<Timer, GHOST_LAP_COUNT> GhostLapTimers(const LoadedGhost &self) {
+    std::array<Timer, GHOST_LAP_COUNT> timers;
+    for (size_t i = 0; i < GHOST_LAP_COUNT; ++i) {
+        timers[i] = self.file.lapTimer(i);
+    }
+    return timers;
+}
+
+Character GhostCharacter(const LoadedGhost &self) {
+    return self.file.character();
+}
+
+Vehicle GhostVehicle(const LoadedGhost &self) {
+    return self.file.vehicle();
+}
+
+Course GhostCourse(const LoadedGhost &self) {
+    return self.file.course();
+}
+
+bool GhostDriftIsAuto(const LoadedGhost &self) {
+    return self.file.driftIsAuto();
+}
+
 const System::MapdataJugemPoint *RaceJugemPoint() {
     return CheckedRaceManager().jugemPoint();
 }
@@ -111,6 +254,10 @@ const System::MapdataJugemPoint *RaceJugemPoint() {
 Timer PlayerLapSplit(const RaceManager::Player &self, size_t lap) {
     CheckLap(lap);
     return self.getLapSplit(lap);
+}
+
+f32 PlayerCheckpointFactor(const RaceManager::Player &self) {
+    return self.checkpointFactor();
 }
 
 Timer PlayerLapTimer(const RaceManager::Player &self, size_t idx) {
@@ -197,7 +344,8 @@ void BindSystem(nb::module_ &system) {
     nb::class_<KPadController>(system, "KPadController")
             .KINOKO_PROP(KPadController, "control_source", controlSource)
             .KINOKO_REF_PROP(KPadController, "race_input_state", raceInputState)
-            .KINOKO_PROP(KPadController, "drift_is_auto", driftIsAuto);
+            .KINOKO_PROP(KPadController, "drift_is_auto", driftIsAuto)
+            .KINOKO_PROP(KPadController, "connected", connected);
 
     nb::class_<KPad>(system, "KPad")
             .KINOKO_REF_PROP(KPad, "current_state", currentState)
@@ -230,6 +378,20 @@ void BindSystem(nb::module_ &system) {
 
     raceConfig.def_static("race_scenario", &RaceScenario, nb::rv_policy::reference);
 
+    nb::class_<LoadedGhost>(system, "GhostFile", "The header of a ghost (.rkg) file")
+            .def("__init__", &InitGhost, nb::arg("data"),
+                    "Parses the contents of a .rkg file, compressed or not. Raises ValueError if "
+                    "the file is invalid")
+            .def_prop_ro("race_timer", &GhostRaceTimer, "The finishing time")
+            .def("lap_timer", &GhostLapTimer, nb::arg("idx"),
+                    "Gets the time of one lap. Laps the race doesn't have are 0:00.000")
+            .def_prop_ro("lap_timers", &GhostLapTimers,
+                    "The times of all 5 lap slots. Laps the race doesn't have are 0:00.000")
+            .def_prop_ro("character", &GhostCharacter)
+            .def_prop_ro("vehicle", &GhostVehicle)
+            .def_prop_ro("course", &GhostCourse)
+            .def_prop_ro("drift_is_auto", &GhostDriftIsAuto);
+
     // Race state
     nb::class_<Timer>(system, "Timer")
             .def_ro("min", &Timer::min)
@@ -241,7 +403,8 @@ void BindSystem(nb::module_ &system) {
 
     nb::class_<TimerManager>(system, "TimerManager")
             .KINOKO_PROP(TimerManager, "current_timer", currentTimer)
-            .KINOKO_PROP(TimerManager, "frame_counter", frameCounter);
+            .KINOKO_PROP(TimerManager, "frame_counter", frameCounter)
+            .KINOKO_PROP(TimerManager, "started", started);
 
     nb::class_<Random>(system, "Random",
             "The game's random number generator. Read-only: drawing a number would advance it and "
@@ -264,6 +427,15 @@ void BindSystem(nb::module_ &system) {
             .KINOKO_PROP(RaceManager::Player, "race_completion", raceCompletion)
             .KINOKO_PROP(RaceManager::Player, "jugem_id", jugemId)
             .KINOKO_PROP(RaceManager::Player, "driving_wrong_way", drivingWrongWay)
+            .KINOKO_PROP(RaceManager::Player, "current_lap", currentLap)
+            .KINOKO_PROP(RaceManager::Player, "lap_completion", lapCompletion)
+            .KINOKO_PROP(RaceManager::Player, "max_lap", maxLap)
+            .KINOKO_PROP(RaceManager::Player, "max_kcp", maxKcp)
+            .def_prop_ro("checkpoint_factor", &PlayerCheckpointFactor,
+                    "The proportion of a lap that the current checkpoint covers. -1.0 until the "
+                    "player's checkpoint is first computed")
+            .KINOKO_PROP(RaceManager::Player, "checkpoint_start_lap_completion",
+                    checkpointStartLapCompletion)
             .KINOKO_PROP(RaceManager::Player, "lap_timers", lapTimers)
             .def("lap_timer", &PlayerLapTimer, nb::arg("idx"))
             .KINOKO_PROP(RaceManager::Player, "race_timer", raceTimer)
@@ -274,6 +446,7 @@ void BindSystem(nb::module_ &system) {
             .def_static("is_stage_reached", &IsStageReached, nb::arg("stage"))
             .def_static("countdown_timer", &CountdownTimer)
             .def_static("timer", &RaceManagerTimer)
+            .def_static("intro_timer", &IntroTimer, "Frames elapsed before the countdown")
             .def_static("player", &RacePlayer, nb::rv_policy::reference)
             .def_static("timer_manager", &RaceTimerManager, nb::rv_policy::reference)
             .def_static("random", &RaceRandom, nb::rv_policy::reference,
