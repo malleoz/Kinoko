@@ -2,7 +2,8 @@
 
 Usage: python play_ghost.py <ghost.rkg> [--root <directory containing Race/>]
 
-The _kinoko module must be importable, e.g. by putting its build directory on PYTHONPATH.
+The kinoko package must be importable: put a CMake build directory configured with
+KINOKO_BUILD_PYTHON=ON on PYTHONPATH (see bindings/python/README.md).
 """
 
 import argparse
@@ -11,7 +12,7 @@ import struct
 import sys
 from dataclasses import dataclass
 
-import _kinoko as kinoko
+import kinoko
 
 RKG_HEADER_SIZE = 0x88
 MAX_FRAMES = 10 * 60 * 60 + 500  # 10 minutes, plus the intro and countdown
