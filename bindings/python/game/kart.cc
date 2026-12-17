@@ -36,6 +36,7 @@ std::vector<Kart::KartCollide::eSurfaceFlags> s_surfaceFlags;
 std::vector<Kart::KartAction::eFlags> s_actionFlags;
 std::vector<Kart::KartMove::eFlags> s_moveFlags;
 std::vector<Kart::KartMove::ePadType> s_padTypes;
+std::vector<Field::KColType> s_kclTypes;
 std::vector<System::Trick> s_tricks;
 
 /// Checks a tire or wheel index, since Kinoko doesn't
@@ -86,6 +87,14 @@ bool HasPadType(const Kart::KartMove &self, Kart::KartMove::ePadType type) {
 
 nb::typed<nb::set, Kart::KartMove::ePadType> PadTypes(const Kart::KartMove &self) {
     return FlagSet(self.padType(), s_padTypes);
+}
+
+bool HasClosestFloorFlag(const Kart::CollisionData &self, Field::KColType type) {
+    return self.closestFloorFlags.onBit(type);
+}
+
+nb::typed<nb::set, Field::KColType> ClosestFloorFlags(const Kart::CollisionData &self) {
+    return FlagSet(self.closestFloorFlags, s_kclTypes);
 }
 
 EGG::Vector3f WheelPos(const Kart::KartObjectProxy &self, u16 idx) {
@@ -234,7 +243,8 @@ void BindKart(nb::module_ &kart) {
             .value("AutoDrift", Kart::eStatus::AutoDrift);
 
     s_statusFlags = EnumMembers<Kart::eStatus>(statusEnum);
-    s_tricks = EnumMembers<System::Trick>(nb::type<System::Trick>()); // Bound by BindSystem()
+    s_kclTypes = EnumMembers<Field::KColType>(nb::type<Field::KColType>()); // Bound by BindField()
+    s_tricks = EnumMembers<System::Trick>(nb::type<System::Trick>());       // Bound by BindSystem()
 
     nb::enum_<Kart::TrickType>(kart, "TrickType")
             .value("StuntTrickBasic", Kart::TrickType::StuntTrickBasic)
@@ -474,7 +484,12 @@ void BindKart(nb::module_ &kart) {
             .def_ro("road_velocity", &Kart::CollisionData::roadVelocity)
             .def_ro("speed_factor", &Kart::CollisionData::speedFactor)
             .def_ro("rot_factor", &Kart::CollisionData::rotFactor)
+            .def("has_closest_floor_flag", &HasClosestFloorFlag, nb::arg("type"),
+                    "Checks whether the floor's KCL type mask contains a type")
+            .def_prop_ro("closest_floor_flags", &ClosestFloorFlags,
+                    "The set of KCL types in the floor's type mask")
             .def_ro("closest_floor_settings", &Kart::CollisionData::closestFloorSettings)
+            .def_ro("closest_wall_flags", &Kart::CollisionData::closestWallFlags)
             .def_ro("closest_wall_settings", &Kart::CollisionData::closestWallSettings)
             .def_ro("intensity", &Kart::CollisionData::intensity)
             .def_ro("col_perpendicularity", &Kart::CollisionData::colPerpendicularity)
@@ -898,6 +913,7 @@ void BindKart(nb::module_ &kart) {
             .KINOKO_PROP(Kart::KartObjectProxy, "susp_count", suspCount)
             .KINOKO_PROP(Kart::KartObjectProxy, "tire_count", tireCount)
             .KINOKO_PROP(Kart::KartObjectProxy, "is_post_respawn", isPostRespawn)
+            .KINOKO_PROP(Kart::KartObjectProxy, "wall_kcl_type", wallKclType)
             .KINOKO_PROP(Kart::KartObjectProxy, "wall_kcl_variant", wallKclVariant)
             .KINOKO_PROP(Kart::KartObjectProxy, "hop_stick_x", hopStickX)
 
