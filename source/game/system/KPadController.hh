@@ -56,6 +56,12 @@ public:
         return m_driftIsAuto;
     }
 
+    /// @brief Checks whether the controller is active
+    /// @return `true` if the controller is active, `false` otherwise, @ref m_connected
+    [[nodiscard]] bool connected() const {
+        return m_connected;
+    }
+
     /// @endGetters
 
 protected:
