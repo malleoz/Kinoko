@@ -3,11 +3,13 @@
 #include "Bindings.hh"
 
 #include <game/system/KPadDirector.hh>
+#include <game/system/KPadGhostButtonsStream.hh>
 #include <game/system/RaceConfig.hh>
 #include <game/system/RaceManager.hh>
 
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/string.h>
+#include <nanobind/stl/vector.h>
 
 #include <egg/core/Decomp.hh>
 
@@ -91,15 +93,91 @@ u16 IntroTimer() {
     return CheckedRaceManager().introTimer();
 }
 
-/// @brief A parsed ghost, together with the raw file its input pointer refers to
+// One frame of a ghost's inputs, in the form KHostSystem.set_inputs_raw_stick() takes
+struct GhostInput {
+    u8 buttons;
+    u8 stickXRaw;
+    u8 stickYRaw;
+    System::Trick trick;
+};
+
+std::string GhostInputRepr(const GhostInput &self) {
+    nb::str trick = nb::repr(nb::cast(self.trick));
+    return std::format("GhostInput(buttons={}, stick_x_raw={}, stick_y_raw={}, trick={})",
+            self.buttons, self.stickXRaw, self.stickYRaw, trick.c_str());
+}
+
+System::Trick GhostTrick(u8 trickRaw) {
+    switch (trickRaw >> 4) {
+    case 1:
+        return System::Trick::Up;
+    case 2:
+        return System::Trick::Down;
+    case 3:
+        return System::Trick::Left;
+    case 4:
+        return System::Trick::Right;
+    default:
+        return System::Trick::None;
+    }
+}
+
+std::vector<GhostInput> DecodeGhostInputs(const u8 *inputs) {
+    constexpr u32 SEQUENCE_SIZE = 0x2;
+    constexpr u32 COUNTS_SIZE = 0x8;
+
+    EGG::RamStream stream(inputs, System::RKG_UNCOMPRESSED_INPUT_DATA_SECTION_SIZE);
+    u16 faceCount = stream.read_u16();
+    u16 directionCount = stream.read_u16();
+    u16 trickCount = stream.read_u16();
+    stream.skip(2);
+
+    // RamStream::split() only ASSERTs that the stream is long enough, and ASSERT does nothing in
+    // release builds
+    if (COUNTS_SIZE + SEQUENCE_SIZE * (faceCount + directionCount + trickCount) >
+            System::RKG_UNCOMPRESSED_INPUT_DATA_SECTION_SIZE) {
+        throw std::invalid_argument("The ghost's input data is longer than the input data section");
+    }
+
+    System::KPadGhostFaceButtonsStream face;
+    System::KPadGhostDirectionButtonsStream direction;
+    System::KPadGhostTrickButtonsStream trick;
+    std::array<std::pair<System::KPadGhostButtonsStream *, u16>, 3> streams = {{
+            {&face, faceCount},
+            {&direction, directionCount},
+            {&trick, trickCount},
+    }};
+
+    // The same initial state as KPadGhostController::reset()
+    for (auto [buttonsStream, count] : streams) {
+        buttonsStream->buffer = stream.split(count * SEQUENCE_SIZE);
+        buttonsStream->currentSequence = 0;
+        buttonsStream->readSequenceFrames = 0;
+        buttonsStream->state = count > 0 ? 1 : 2;
+    }
+
+    std::vector<GhostInput> frames;
+    while (face.state == 1 || direction.state == 1 || trick.state == 1) {
+        u8 buttons = face.readFrame();
+        u8 sticks = direction.readFrame();
+        u8 trickRaw = trick.readFrame();
+        frames.push_back({buttons, static_cast<u8>(sticks >> 4 & 0xF),
+                static_cast<u8>(sticks & 0xF), GhostTrick(trickRaw)});
+    }
+
+    return frames;
+}
+
 struct LoadedGhost {
-    explicit LoadedGhost(const u8 *rkg) : raw(rkg), file(raw) {}
+    explicit LoadedGhost(const u8 *rkg)
+        : raw(rkg), file(raw), inputs(DecodeGhostInputs(file.inputs())) {}
 
     System::RawGhostFile raw;
     System::GhostFile file;
+    std::vector<GhostInput> inputs;
 };
 
-/// @brief Reads the next byte of Yaz-compressed data, or throws if the data ends early
+// Reads the next byte of Yaz-compressed data, or throws if the data ends early
 u8 NextYazByte(const u8 *src, size_t size, size_t &idx) {
     if (idx >= size) {
         throw std::invalid_argument("The ghost's compressed input data is truncated");
@@ -107,8 +185,8 @@ u8 NextYazByte(const u8 *src, size_t size, size_t &idx) {
     return src[idx++];
 }
 
-/// @brief Walks Yaz-compressed data without writing it, so that malformed data raises instead of
-/// reaching the PANIC in EGG::Decomp::DecodeSZS()
+// Walks Yaz-compressed data without writing it, so that malformed data raises instead of reaching
+// the PANIC in EGG::Decomp::DecodeSZS()
 void CheckYaz(const u8 *src, size_t size, s32 expandSize) {
     size_t srcIdx = 0x10;
     u8 code = 0;
@@ -137,10 +215,6 @@ void CheckYaz(const u8 *src, size_t size, s32 expandSize) {
     }
 }
 
-/// @brief Validates an RKG file and copies it into a buffer that RawGhostFile can read in full
-/// @details Kinoko aborts the process on an invalid ghost, so everything it would reject is checked
-/// here first. RawGhostFile copies RKG_MAX_FILE_SIZE bytes from an uncompressed ghost, so the copy
-/// is zero-padded to at least that size.
 std::vector<u8> CheckedRkg(nb::bytes data) {
     const u8 *src = static_cast<const u8 *>(data.data());
     size_t size = data.size();
@@ -220,6 +294,10 @@ bool GhostDriftIsAuto(const LoadedGhost &self) {
     return self.file.driftIsAuto();
 }
 
+std::vector<GhostInput> GhostInputs(const LoadedGhost &self) {
+    return self.inputs;
+}
+
 const System::MapdataJugemPoint *RaceJugemPoint() {
     return CheckedRaceManager().jugemPoint();
 }
@@ -248,7 +326,6 @@ const System::KPad *PlayerInput() {
     return &Singleton<System::KPadDirector>("KPadDirector").playerInput();
 }
 
-/// Kinoko only has a non-const getter
 const System::KPadController *HostController() {
     return Singleton<System::KPadDirector>("KPadDirector").hostController();
 }
@@ -351,7 +428,18 @@ void BindSystem(nb::module_ &system) {
 
     raceConfig.def_static("race_scenario", &RaceScenario, nb::rv_policy::reference);
 
-    nb::class_<LoadedGhost>(system, "GhostFile", "The header of a ghost (.rkg) file")
+    nb::class_<GhostInput>(system, "GhostInput",
+            "One frame of a ghost's inputs. The fields are the arguments of "
+            "KHostSystem.set_inputs_raw_stick()")
+            .def_ro("buttons", &GhostInput::buttons,
+                    "Bitmask: 1 accelerate, 2 brake/drift, 4 item, 8 brake/drift pressed after "
+                    "accelerate")
+            .def_ro("stick_x_raw", &GhostInput::stickXRaw, "0 (left) to 14 (right), 7 is neutral")
+            .def_ro("stick_y_raw", &GhostInput::stickYRaw, "0 (down) to 14 (up), 7 is neutral")
+            .def_ro("trick", &GhostInput::trick)
+            .def("__repr__", &GhostInputRepr);
+
+    nb::class_<LoadedGhost>(system, "GhostFile", "A ghost (.rkg) file")
             .def("__init__", &InitGhost, nb::arg("data"),
                     "Parses the contents of a .rkg file, compressed or not. Raises ValueError if "
                     "the file is invalid")
@@ -363,7 +451,10 @@ void BindSystem(nb::module_ &system) {
             .def_prop_ro("character", &GhostCharacter)
             .def_prop_ro("vehicle", &GhostVehicle)
             .def_prop_ro("course", &GhostCourse)
-            .def_prop_ro("drift_is_auto", &GhostDriftIsAuto);
+            .def_prop_ro("drift_is_auto", &GhostDriftIsAuto)
+            .def_prop_ro("inputs", &GhostInputs,
+                    "The inputs of every frame, starting with the first frame of the countdown. "
+                    "Inputs that end before the others read as 0, as they do in Kinoko");
 
     // Race state
     nb::class_<System::Timer>(system, "Timer")
