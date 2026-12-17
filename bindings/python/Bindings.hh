@@ -119,6 +119,11 @@ void BindCommon(nb::module_ &kinoko);
 /// @details Defined in @ref game/system.cc
 void BindSystem(nb::module_ &system);
 
+/// @brief Creates the bindings for the map family of classes in the @ref System namespace
+/// @param system The `system` module
+/// @details Defined in @ref game/system/map.cc
+void BindSystemMap(nb::module_ &system);
+
 /// @brief Creates the bindings for the @ref Kart namespace
 /// @param kart The `kart` module
 /// @details Defined in @ref game/kart.cc

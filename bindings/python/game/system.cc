@@ -298,6 +298,10 @@ std::vector<GhostInput> GhostInputs(const LoadedGhost &self) {
     return self.inputs;
 }
 
+const System::MapdataJugemPoint *RaceJugemPoint() {
+    return CheckedRaceManager().jugemPoint();
+}
+
 System::Timer PlayerLapSplit(const System::RaceManager::Player &self, size_t lap) {
     CheckLap(lap);
     return self.getLapSplit(lap);
@@ -511,6 +515,7 @@ void BindSystem(nb::module_ &system) {
             .def_static("timer_manager", &RaceTimerManager, nb::rv_policy::reference)
             .def_static("random", &RaceRandom, nb::rv_policy::reference,
                     "The race's random number generator. Its state changes as the race advances")
+            .def_static("jugem_point", &RaceJugemPoint, nb::rv_policy::reference)
             .def_static("race_timer", &RaceTimer)
             .def_static("lap_split", &LapSplit, nb::arg("lap"));
 }
