@@ -24,24 +24,8 @@
 
 namespace Kinoko::Bindings {
 
-using System::eButton;
-using System::GhostFile;
-using System::KPad;
-using System::KPadController;
-using System::KPadDirector;
-using System::RaceConfig;
-using System::RaceInputState;
-using System::RaceManager;
-using System::Random;
-using System::RawGhostFile;
-using System::RKG_HEADER_SIZE;
-using System::RKG_MAX_FILE_SIZE;
-using System::RKG_UNCOMPRESSED_INPUT_DATA_SECTION_SIZE;
-using System::Timer;
-using System::TimerManager;
-
 void CheckPlayerIdx(size_t idx) {
-    const auto &raceConfig = CheckedSingleton<RaceConfig>("RaceConfig");
+    const auto &raceConfig = Singleton<System::RaceConfig>("RaceConfig");
     if (idx >= raceConfig.raceScenario().playerCount) {
         throw std::out_of_range("There is no player with that index");
     }
@@ -50,29 +34,29 @@ void CheckPlayerIdx(size_t idx) {
 namespace {
 
 /// The named buttons, collected from the eButton binding in BindSystem()
-std::vector<eButton> s_buttons;
+std::vector<System::eButton> s_buttons;
 
 /// Compares with any object, as Python expects of `__eq__`
-nb::object TimerEq(const Timer &self, nb::handle other) {
-    if (!nb::isinstance<Timer>(other)) {
+nb::object TimerEq(const System::Timer &self, nb::handle other) {
+    if (!nb::isinstance<System::Timer>(other)) {
         return nb::borrow(Py_NotImplemented);
     }
-    return nb::bool_(self == nb::cast<const Timer &>(other));
+    return nb::bool_(self == nb::cast<const System::Timer &>(other));
 }
 
-std::string TimerRepr(const Timer &t) {
+std::string TimerRepr(const System::Timer &t) {
     return std::format("{}:{:02}.{:03}", t.min, t.sec, t.mil);
 }
 
-RaceManager &CheckedRaceManager() {
-    return CheckedSingleton<RaceManager>("RaceManager");
+System::RaceManager &CheckedRaceManager() {
+    return Singleton<System::RaceManager>("RaceManager");
 }
 
-RaceManager::Stage RaceStage() {
+System::RaceManager::Stage RaceStage() {
     return CheckedRaceManager().stage();
 }
 
-Timer RaceTimer() {
+System::Timer RaceTimer() {
     return CheckedRaceManager().player().raceTimer();
 }
 
@@ -82,13 +66,13 @@ void CheckLap(size_t lap) {
     }
 }
 
-Timer LapSplit(size_t lap) {
+System::Timer LapSplit(size_t lap) {
     auto &raceMgr = CheckedRaceManager();
     CheckLap(lap);
     return raceMgr.player().getLapSplit(lap);
 }
 
-bool IsStageReached(RaceManager::Stage stage) {
+bool IsStageReached(System::RaceManager::Stage stage) {
     return CheckedRaceManager().isStageReached(stage);
 }
 
@@ -100,17 +84,17 @@ u32 RaceManagerTimer() {
     return CheckedRaceManager().timer();
 }
 
-const RaceManager::Player *RacePlayer() {
+const System::RaceManager::Player *RacePlayer() {
     return &CheckedRaceManager().player();
 }
 
 /// Uses the const overload, which doesn't let the bindings advance the RNG
-const Random *RaceRandom() {
-    const RaceManager &raceMgr = CheckedRaceManager();
+const System::Random *RaceRandom() {
+    const System::RaceManager &raceMgr = CheckedRaceManager();
     return &raceMgr.random();
 }
 
-const TimerManager *RaceTimerManager() {
+const System::TimerManager *RaceTimerManager() {
     return &CheckedRaceManager().timerManager();
 }
 
@@ -122,8 +106,8 @@ u16 IntroTimer() {
 struct LoadedGhost {
     explicit LoadedGhost(const u8 *rkg) : raw(rkg), file(raw) {}
 
-    RawGhostFile raw;
-    GhostFile file;
+    System::RawGhostFile raw;
+    System::GhostFile file;
 };
 
 /// @brief Reads the next byte of Yaz-compressed data, or throws if the data ends early
@@ -172,10 +156,10 @@ std::vector<u8> CheckedRkg(nb::bytes data) {
     const u8 *src = static_cast<const u8 *>(data.data());
     size_t size = data.size();
 
-    if (size < RKG_HEADER_SIZE) {
+    if (size < System::RKG_HEADER_SIZE) {
         throw std::invalid_argument("The data is too short to be an RKG file");
     }
-    if (!RawGhostFile::IsValid(src)) {
+    if (!System::RawGhostFile::IsValid(src)) {
         throw std::invalid_argument("Invalid RKG header");
     }
 
@@ -184,9 +168,9 @@ std::vector<u8> CheckedRkg(nb::bytes data) {
         throw std::invalid_argument("The ghost's course is not a race course");
     }
 
-    if (RawGhostFile::IsCompressed(src)) {
+    if (System::RawGhostFile::IsCompressed(src)) {
         // The header is followed by the compressed size (4 bytes), then the Yaz data
-        constexpr size_t YAZ_OFFSET = RKG_HEADER_SIZE + 0x4;
+        constexpr size_t YAZ_OFFSET = System::RKG_HEADER_SIZE + 0x4;
         if (size < YAZ_OFFSET + 0x10) {
             throw std::invalid_argument("The ghost's compressed input data is truncated");
         }
@@ -194,13 +178,13 @@ std::vector<u8> CheckedRkg(nb::bytes data) {
         const u8 *yaz = src + YAZ_OFFSET;
         s32 expandSize = EGG::Decomp::GetExpandSize(yaz);
         if (expandSize <= 0 ||
-                static_cast<u32>(expandSize) > RKG_UNCOMPRESSED_INPUT_DATA_SECTION_SIZE) {
+                static_cast<u32>(expandSize) > System::RKG_UNCOMPRESSED_INPUT_DATA_SECTION_SIZE) {
             throw std::invalid_argument("The ghost's compressed input data has an invalid size");
         }
         CheckYaz(yaz, size - YAZ_OFFSET, expandSize);
     }
 
-    std::vector<u8> buffer(std::max(size, RKG_MAX_FILE_SIZE), 0);
+    std::vector<u8> buffer(std::max(size, System::RKG_MAX_FILE_SIZE), 0);
     std::memcpy(buffer.data(), src, size);
     return buffer;
 }
@@ -210,21 +194,21 @@ void InitGhost(LoadedGhost *self, nb::bytes data) {
     new (self) LoadedGhost(buffer.data());
 }
 
-Timer GhostRaceTimer(const LoadedGhost &self) {
+System::Timer GhostRaceTimer(const LoadedGhost &self) {
     return self.file.raceTimer();
 }
 
 constexpr size_t GHOST_LAP_COUNT = 5;
 
-Timer GhostLapTimer(const LoadedGhost &self, size_t idx) {
+System::Timer GhostLapTimer(const LoadedGhost &self, size_t idx) {
     if (idx >= GHOST_LAP_COUNT) {
         throw std::out_of_range("Lap timer index out of range (0 to 4)");
     }
     return self.file.lapTimer(idx);
 }
 
-std::array<Timer, GHOST_LAP_COUNT> GhostLapTimers(const LoadedGhost &self) {
-    std::array<Timer, GHOST_LAP_COUNT> timers;
+std::array<System::Timer, GHOST_LAP_COUNT> GhostLapTimers(const LoadedGhost &self) {
+    std::array<System::Timer, GHOST_LAP_COUNT> timers;
     for (size_t i = 0; i < GHOST_LAP_COUNT; ++i) {
         timers[i] = self.file.lapTimer(i);
     }
@@ -251,42 +235,42 @@ const System::MapdataJugemPoint *RaceJugemPoint() {
     return CheckedRaceManager().jugemPoint();
 }
 
-Timer PlayerLapSplit(const RaceManager::Player &self, size_t lap) {
+System::Timer PlayerLapSplit(const System::RaceManager::Player &self, size_t lap) {
     CheckLap(lap);
     return self.getLapSplit(lap);
 }
 
-f32 PlayerCheckpointFactor(const RaceManager::Player &self) {
+f32 PlayerCheckpointFactor(const System::RaceManager::Player &self) {
     return self.checkpointFactor();
 }
 
-Timer PlayerLapTimer(const RaceManager::Player &self, size_t idx) {
+System::Timer PlayerLapTimer(const System::RaceManager::Player &self, size_t idx) {
     if (idx >= self.lapTimers().size()) {
         throw std::out_of_range("Lap timer index out of range (0 to 2)");
     }
     return self.lapTimer(idx);
 }
 
-const RaceConfig::Scenario *RaceScenario() {
-    return &CheckedSingleton<RaceConfig>("RaceConfig").raceScenario();
+const System::RaceConfig::Scenario *RaceScenario() {
+    return &Singleton<System::RaceConfig>("RaceConfig").raceScenario();
 }
 
-const KPad *PlayerInput() {
-    return &CheckedSingleton<KPadDirector>("KPadDirector").playerInput();
+const System::KPad *PlayerInput() {
+    return &Singleton<System::KPadDirector>("KPadDirector").playerInput();
 }
 
 /// Kinoko only has a non-const getter
-const KPadController *HostController() {
-    return CheckedSingleton<KPadDirector>("KPadDirector").hostController();
+const System::KPadController *HostController() {
+    return Singleton<System::KPadDirector>("KPadDirector").hostController();
 }
 
-bool HasButton(const RaceInputState &self, eButton button) {
+bool HasButton(const System::RaceInputState &self, System::eButton button) {
     return self.buttons.onBit(button);
 }
 
-nb::typed<nb::set, eButton> Buttons(const RaceInputState &self) {
-    nb::typed<nb::set, eButton> buttons;
-    for (eButton button : s_buttons) {
+nb::typed<nb::set, System::eButton> Buttons(const System::RaceInputState &self) {
+    nb::typed<nb::set, System::eButton> buttons;
+    for (System::eButton button : s_buttons) {
         if (self.buttons.onBit(button)) {
             buttons.add(nb::cast(button));
         }
@@ -309,13 +293,13 @@ void BindSystem(nb::module_ &system) {
             .value("Left", System::Trick::Left)
             .value("Right", System::Trick::Right);
 
-    nb::enum_<eButton> buttonEnum(system, "eButton");
-    buttonEnum.value("Accelerate", eButton::Accelerate)
-            .value("Brake", eButton::Brake)
-            .value("Item", eButton::Item)
-            .value("Drift", eButton::Drift);
+    nb::enum_<System::eButton> buttonEnum(system, "eButton");
+    buttonEnum.value("Accelerate", System::eButton::Accelerate)
+            .value("Brake", System::eButton::Brake)
+            .value("Item", System::eButton::Item)
+            .value("Drift", System::eButton::Drift);
     for (nb::handle member : buttonEnum) {
-        s_buttons.push_back(nb::cast<eButton>(member));
+        s_buttons.push_back(nb::cast<System::eButton>(member));
     }
 
     nb::enum_<System::ControlSource>(system, "ControlSource")
@@ -328,53 +312,53 @@ void BindSystem(nb::module_ &system) {
             .value("AI", System::ControlSource::AI)
             .value("Host", System::ControlSource::Host);
 
-    nb::class_<RaceInputState>(system, "RaceInputState")
+    nb::class_<System::RaceInputState>(system, "RaceInputState")
             .def("has_button", &HasButton, nb::arg("button"), "Checks whether a button is pressed")
             .def_prop_ro("buttons", &Buttons, "The set of buttons that are pressed")
-            .def_ro("buttons_raw", &RaceInputState::buttonsRaw, RAW_DOC)
-            .def_ro("stick", &RaceInputState::stick)
-            .def_ro("stick_x_raw", &RaceInputState::stickXRaw, RAW_DOC)
-            .def_ro("stick_y_raw", &RaceInputState::stickYRaw, RAW_DOC)
-            .def_ro("trick", &RaceInputState::trick)
-            .def_ro("trick_raw", &RaceInputState::trickRaw, RAW_DOC)
-            .KINOKO_PROP(RaceInputState, "is_valid", isValid)
-            .KINOKO_PROP(RaceInputState, "is_buttons_valid", isButtonsValid)
-            .KINOKO_PROP(RaceInputState, "is_trick_valid", isTrickValid);
+            .def_ro("buttons_raw", &System::RaceInputState::buttonsRaw, RAW_DOC)
+            .def_ro("stick", &System::RaceInputState::stick)
+            .def_ro("stick_x_raw", &System::RaceInputState::stickXRaw, RAW_DOC)
+            .def_ro("stick_y_raw", &System::RaceInputState::stickYRaw, RAW_DOC)
+            .def_ro("trick", &System::RaceInputState::trick)
+            .def_ro("trick_raw", &System::RaceInputState::trickRaw, RAW_DOC)
+            .KINOKO_PROP(System::RaceInputState, "is_valid", isValid)
+            .KINOKO_PROP(System::RaceInputState, "is_buttons_valid", isButtonsValid)
+            .KINOKO_PROP(System::RaceInputState, "is_trick_valid", isTrickValid);
 
-    nb::class_<KPadController>(system, "KPadController")
-            .KINOKO_PROP(KPadController, "control_source", controlSource)
-            .KINOKO_REF_PROP(KPadController, "race_input_state", raceInputState)
-            .KINOKO_PROP(KPadController, "drift_is_auto", driftIsAuto)
-            .KINOKO_PROP(KPadController, "connected", connected);
+    nb::class_<System::KPadController>(system, "KPadController")
+            .KINOKO_PROP(System::KPadController, "control_source", controlSource)
+            .KINOKO_REF_PROP(System::KPadController, "race_input_state", raceInputState)
+            .KINOKO_PROP(System::KPadController, "drift_is_auto", driftIsAuto)
+            .KINOKO_PROP(System::KPadController, "connected", connected);
 
-    nb::class_<KPad>(system, "KPad")
-            .KINOKO_REF_PROP(KPad, "current_state", currentState)
-            .KINOKO_REF_PROP(KPad, "last_state", lastState)
-            .KINOKO_PROP(KPad, "drift_is_auto", driftIsAuto);
+    nb::class_<System::KPad>(system, "KPad")
+            .KINOKO_REF_PROP(System::KPad, "current_state", currentState)
+            .KINOKO_REF_PROP(System::KPad, "last_state", lastState)
+            .KINOKO_PROP(System::KPad, "drift_is_auto", driftIsAuto);
 
-    nb::class_<KPadDirector>(system, "KPadDirector")
+    nb::class_<System::KPadDirector>(system, "KPadDirector")
             .def_static("player_input", &PlayerInput, nb::rv_policy::reference)
             .def_static("host_controller", &HostController, nb::rv_policy::reference);
 
     // Race setup
-    nb::class_<RaceConfig> raceConfig(system, "RaceConfig");
+    nb::class_<System::RaceConfig> raceConfig(system, "RaceConfig");
 
-    nb::class_<RaceConfig::Player> configPlayer(raceConfig, "Player");
+    nb::class_<System::RaceConfig::Player> configPlayer(raceConfig, "Player");
 
-    nb::enum_<RaceConfig::Player::Type>(configPlayer, "Type")
-            .value("Local", RaceConfig::Player::Type::Local)
-            .value("Ghost", RaceConfig::Player::Type::Ghost)
-            .value("NoPlayer", RaceConfig::Player::Type::None);
+    nb::enum_<System::RaceConfig::Player::Type>(configPlayer, "Type")
+            .value("Local", System::RaceConfig::Player::Type::Local)
+            .value("Ghost", System::RaceConfig::Player::Type::Ghost)
+            .value("NoPlayer", System::RaceConfig::Player::Type::None);
 
-    configPlayer.def_ro("character", &RaceConfig::Player::character)
-            .def_ro("vehicle", &RaceConfig::Player::vehicle)
-            .def_ro("type", &RaceConfig::Player::type)
-            .def_ro("drift_is_auto", &RaceConfig::Player::driftIsAuto);
+    configPlayer.def_ro("character", &System::RaceConfig::Player::character)
+            .def_ro("vehicle", &System::RaceConfig::Player::vehicle)
+            .def_ro("type", &System::RaceConfig::Player::type)
+            .def_ro("drift_is_auto", &System::RaceConfig::Player::driftIsAuto);
 
-    nb::class_<RaceConfig::Scenario>(raceConfig, "Scenario")
-            .def_ro("players", &RaceConfig::Scenario::players)
-            .def_ro("player_count", &RaceConfig::Scenario::playerCount)
-            .def_ro("course", &RaceConfig::Scenario::course);
+    nb::class_<System::RaceConfig::Scenario>(raceConfig, "Scenario")
+            .def_ro("players", &System::RaceConfig::Scenario::players)
+            .def_ro("player_count", &System::RaceConfig::Scenario::playerCount)
+            .def_ro("course", &System::RaceConfig::Scenario::course);
 
     raceConfig.def_static("race_scenario", &RaceScenario, nb::rv_policy::reference);
 
@@ -393,53 +377,53 @@ void BindSystem(nb::module_ &system) {
             .def_prop_ro("drift_is_auto", &GhostDriftIsAuto);
 
     // Race state
-    nb::class_<Timer>(system, "Timer")
-            .def_ro("min", &Timer::min)
-            .def_ro("sec", &Timer::sec)
-            .def_ro("mil", &Timer::mil)
-            .def_ro("valid", &Timer::valid)
+    nb::class_<System::Timer>(system, "Timer")
+            .def_ro("min", &System::Timer::min)
+            .def_ro("sec", &System::Timer::sec)
+            .def_ro("mil", &System::Timer::mil)
+            .def_ro("valid", &System::Timer::valid)
             .def("__eq__", &TimerEq, nb::sig("def __eq__(self, other: object, /) -> bool"))
             .def("__repr__", &TimerRepr);
 
-    nb::class_<TimerManager>(system, "TimerManager")
-            .KINOKO_PROP(TimerManager, "current_timer", currentTimer)
-            .KINOKO_PROP(TimerManager, "frame_counter", frameCounter)
-            .KINOKO_PROP(TimerManager, "started", started);
+    nb::class_<System::TimerManager>(system, "TimerManager")
+            .KINOKO_PROP(System::TimerManager, "current_timer", currentTimer)
+            .KINOKO_PROP(System::TimerManager, "frame_counter", frameCounter)
+            .KINOKO_PROP(System::TimerManager, "started", started);
 
-    nb::class_<Random>(system, "Random",
+    nb::class_<System::Random>(system, "Random",
             "The game's random number generator. Read-only: drawing a number would advance it and "
             "desync the race")
-            .KINOKO_PROP(Random, "val", val)
-            .KINOKO_PROP(Random, "seed", seed);
+            .KINOKO_PROP(System::Random, "val", val)
+            .KINOKO_PROP(System::Random, "seed", seed);
 
     // The instance is looked up on every call, since reset() replaces it
-    nb::class_<RaceManager> raceManager(system, "RaceManager");
+    nb::class_<System::RaceManager> raceManager(system, "RaceManager");
 
-    nb::enum_<RaceManager::Stage>(raceManager, "Stage")
-            .value("Intro", RaceManager::Stage::Intro)
-            .value("Countdown", RaceManager::Stage::Countdown)
-            .value("Race", RaceManager::Stage::Race)
-            .value("FinishLocal", RaceManager::Stage::FinishLocal)
-            .value("FinishGlobal", RaceManager::Stage::FinishGlobal);
+    nb::enum_<System::RaceManager::Stage>(raceManager, "Stage")
+            .value("Intro", System::RaceManager::Stage::Intro)
+            .value("Countdown", System::RaceManager::Stage::Countdown)
+            .value("Race", System::RaceManager::Stage::Race)
+            .value("FinishLocal", System::RaceManager::Stage::FinishLocal)
+            .value("FinishGlobal", System::RaceManager::Stage::FinishGlobal);
 
-    nb::class_<RaceManager::Player>(raceManager, "Player")
-            .KINOKO_PROP(RaceManager::Player, "checkpoint_id", checkpointId)
-            .KINOKO_PROP(RaceManager::Player, "race_completion", raceCompletion)
-            .KINOKO_PROP(RaceManager::Player, "jugem_id", jugemId)
-            .KINOKO_PROP(RaceManager::Player, "driving_wrong_way", drivingWrongWay)
-            .KINOKO_PROP(RaceManager::Player, "current_lap", currentLap)
-            .KINOKO_PROP(RaceManager::Player, "lap_completion", lapCompletion)
-            .KINOKO_PROP(RaceManager::Player, "max_lap", maxLap)
-            .KINOKO_PROP(RaceManager::Player, "max_kcp", maxKcp)
+    nb::class_<System::RaceManager::Player>(raceManager, "Player")
+            .KINOKO_PROP(System::RaceManager::Player, "checkpoint_id", checkpointId)
+            .KINOKO_PROP(System::RaceManager::Player, "race_completion", raceCompletion)
+            .KINOKO_PROP(System::RaceManager::Player, "jugem_id", jugemId)
+            .KINOKO_PROP(System::RaceManager::Player, "driving_wrong_way", drivingWrongWay)
+            .KINOKO_PROP(System::RaceManager::Player, "current_lap", currentLap)
+            .KINOKO_PROP(System::RaceManager::Player, "lap_completion", lapCompletion)
+            .KINOKO_PROP(System::RaceManager::Player, "max_lap", maxLap)
+            .KINOKO_PROP(System::RaceManager::Player, "max_kcp", maxKcp)
             .def_prop_ro("checkpoint_factor", &PlayerCheckpointFactor,
                     "The proportion of a lap that the current checkpoint covers. -1.0 until the "
                     "player's checkpoint is first computed")
-            .KINOKO_PROP(RaceManager::Player, "checkpoint_start_lap_completion",
+            .KINOKO_PROP(System::RaceManager::Player, "checkpoint_start_lap_completion",
                     checkpointStartLapCompletion)
-            .KINOKO_PROP(RaceManager::Player, "lap_timers", lapTimers)
+            .KINOKO_PROP(System::RaceManager::Player, "lap_timers", lapTimers)
             .def("lap_timer", &PlayerLapTimer, nb::arg("idx"))
-            .KINOKO_PROP(RaceManager::Player, "race_timer", raceTimer)
-            .KINOKO_PTR_PROP(RaceManager::Player, "inputs", inputs)
+            .KINOKO_PROP(System::RaceManager::Player, "race_timer", raceTimer)
+            .KINOKO_PTR_PROP(System::RaceManager::Player, "inputs", inputs)
             .def("lap_split", &PlayerLapSplit, nb::arg("lap"));
 
     raceManager.def_static("stage", &RaceStage)

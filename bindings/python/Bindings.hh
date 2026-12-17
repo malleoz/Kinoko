@@ -3,19 +3,7 @@
 /// @file Bindings.hh
 /// @brief Shared declarations for the _kinoko Python module
 /// @details Each bindings file mirrors a directory in source/ and registers its classes into the
-/// Python submodule for their C++ namespace (e.g. Kinoko::Kart -> kinoko.kart).
-///
-/// Rules for every bindings file:
-/// - Only bind read-only getters. Python must not be able to change the simulation.
-/// - Return pointers into game memory with nb::rv_policy::reference. Python never owns them, and
-///   they become invalid after KHostSystem.reset(), KHostSystem.destroy_instance() or loading a
-///   state. This is documented for users rather than checked, so look singletons up again on
-///   every access rather than storing them.
-/// - Look singletons up with @ref CheckedSingleton, so a missing one raises instead of crashing.
-/// - Copy small value types into Python. EGG's math types become tuples (see the end of this
-///   file); other plain structs can be bound as classes with read-only fields.
-/// - Name things in snake_case. Getters without parameters become properties (@ref KINOKO_PROP,
-///   @ref KINOKO_PTR_PROP); getters with parameters become methods, and indices are range-checked.
+/// Python submodule for their C++ namespace (e.g. Kinoko::Kart namespace -> kinoko.kart submodule).
 
 #include <Common.hh>
 
@@ -26,42 +14,64 @@
 
 #include <nanobind/nanobind.h>
 
+#include <concepts>
 #include <stdexcept>
 #include <vector>
 
 namespace nb = nanobind;
 
 /// @brief Binds a getter without parameters as a read-only property that returns a copy
-/// @details Use after a `.`, e.g. `cls.KINOKO_PROP(Kart::KartMove, "speed", speed)`.
+/// @param T The C++ class type
+/// @param name The name for the property
+/// @param getter The name of the C++ class's getter function
 #define KINOKO_PROP(T, name, getter) def_prop_ro(name, [](const T &self) { return self.getter(); })
 
 /// @brief Binds a getter that returns a pointer into game memory as a read-only property
-/// @details Python doesn't own the result, which becomes invalid when the game memory does.
+/// @param T The C++ class type
+/// @param name The name for the property
+/// @param getter The name of the C++ class's getter function
+/// @warning The lifecycle of the pointed-to memory is not managed by Python, so users need to
+/// re-fetch pointers if the race is restarted.
 #define KINOKO_PTR_PROP(T, name, getter) \
     def_prop_ro(name, [](const T &self) { return self.getter(); }, nb::rv_policy::reference)
 
 /// @brief Binds a getter that returns a reference into game memory as a read-only property
-/// @details Like @ref KINOKO_PTR_PROP, but takes the address of the reference the getter returns,
-/// so Python reads the game's object instead of a copy.
+/// @param T The C++ class type
+/// @param name The name for the property
+/// @param getter The name of the C++ class's getter function
+/// @warning The lifecycle of the reference is not managed by Python, so users need to re-fetch
+/// references if the race is restarted.
 #define KINOKO_REF_PROP(T, name, getter) \
     def_prop_ro(name, [](const T &self) { return &self.getter(); }, nb::rv_policy::reference)
 
+/// @brief Houses the bindings that enable a Python script to interface with Kinoko
 namespace Kinoko::Bindings {
 
-/// @brief Gets a singleton's instance, or throws if it doesn't exist
-/// @tparam T The singleton class, which has a static `Instance()`
-/// @param name The class name to report in the error
+/// @brief A class with a static `Instance()` function that returns a pointer to its singleton
 template <typename T>
-T &CheckedSingleton(const char *name) {
+concept SingletonClass = requires {
+    { T::Instance() } -> std::convertible_to<T *>;
+};
+
+/// @brief Gets a singleton's instance, or throws if it doesn't exist
+/// @tparam T The singleton class
+/// @param name The class name to report in the error
+/// @return A reference to the singleton instance
+template <SingletonClass T>
+T &Singleton(const char *name) {
     auto *instance = T::Instance();
     if (!instance) {
         throw std::runtime_error(
                 std::string(name) + " doesn't exist (has KHostSystem.init() been called?)");
     }
+
     return *instance;
 }
 
 /// @brief Collects the members of a bound enum
+/// @tparam E The C++ enum type
+/// @param enumType The Python enum class that nanobind created for `E`
+/// @return The enum's members, in the order they were bound
 /// @details Only these members are reported when @ref FlagSet turns a bitfield into a set.
 template <typename E>
 std::vector<E> EnumMembers(nb::handle enumType) {
@@ -73,6 +83,11 @@ std::vector<E> EnumMembers(nb::handle enumType) {
 }
 
 /// @brief Turns a bitfield into the set of named flags that are on
+/// @tparam E The C++ enum type for the flags
+/// @tparam Bits The bitfield type, which has an `onBit(E)` function (e.g. EGG::TBitFlag)
+/// @param bits The bitfield to read
+/// @param members The flags to check, from @ref EnumMembers
+/// @return The members of `members` that are on in `bits`
 template <typename E, typename Bits>
 nb::typed<nb::set, E> FlagSet(const Bits &bits, const std::vector<E> &members) {
     nb::typed<nb::set, E> flags;
@@ -84,33 +99,56 @@ nb::typed<nb::set, E> FlagSet(const Bits &bits, const std::vector<E> &members) {
     return flags;
 }
 
-/// @brief Throws `IndexError` if there is no player with this index (defined in game/system.cc)
+/// @brief Throws `IndexError` if there is no player with this index
+/// @param idx The index to check
+/// @details Defined in @ref game/system.cc
 void CheckPlayerIdx(size_t idx);
 
-// One function per bindings file. module.cc calls them in dependency order, since nanobind needs a
-// base class to be registered before the classes derived from it.
+/// @brief Creates the bindings for the @ref Host namespace
+/// @param kinoko The top-level `kinoko` module
+/// @param host The `kinoko.host` submodule
+/// @details Defined in @ref host.cc
+void BindHost(nb::module_ &kinoko, nb::module_ &host);
 
-void BindHost(nb::module_ &kinoko, nb::module_ &host); // host.cc
-void BindCommon(nb::module_ &kinoko);                  // common.cc
-void BindSystem(nb::module_ &system);                  // game/system.cc
-void BindSystemMap(nb::module_ &system);               // game/system/map.cc
-void BindKart(nb::module_ &kart);                      // game/kart.cc
-void BindItem(nb::module_ &item);                      // game/item.cc
-void BindField(nb::module_ &field);                    // game/field.cc
-void BindFieldObj(nb::module_ &field);                 // game/field/obj.cc
+/// @brief Creates the bindings for @ref Common.hh
+/// @param kinoko The top-level `kinoko` module
+/// @details Defined in @ref common.cc
+void BindCommon(nb::module_ &kinoko);
+
+/// @brief Creates the bindings for the @ref System namespace
+/// @param system The `system` module
+/// @details Defined in @ref game/system.cc
+void BindSystem(nb::module_ &system);
+
+/// @brief Creates the bindings for the map family of classes in the @ref System namespace
+/// @param system The `system` module
+/// @details Defined in @ref game/system/map.cc
+void BindSystemMap(nb::module_ &system);
+
+/// @brief Creates the bindings for the @ref Kart namespace
+/// @param kart The `kart` module
+/// @details Defined in @ref game/kart.cc
+void BindKart(nb::module_ &kart);
+
+/// @brief Creates the bindings for the @ref Item namespace
+/// @param item The `item` module
+/// @details Defined in @ref game/item.cc
+void BindItem(nb::module_ &item);
+
+/// @brief Creates the bindings for the @ref Field namespace
+/// @param field The `field` module
+/// @details Defined in @ref game/field.cc
+void BindField(nb::module_ &field);
+
+/// @brief Creates the bindings for the object classes in the @ref Field namespace
+/// @param field The `field` module
+/// @details Defined in @ref game/field/obj.cc
+void BindFieldObj(nb::module_ &field);
 
 } // namespace Kinoko::Bindings
 
-// EGG's math types are converted to and from tuples instead of being bound as classes, so every
-// getter that returns one gives Python a copy:
-// - Vector2f: (x, y)
-// - Vector3f: (x, y, z)
-// - Quatf: (x, y, z, w), the same order as in memory
-// - Matrix34f: three rows of (m0, m1, m2, m3)
 namespace nanobind::detail {
 
-/// @brief Reads a tuple of exactly `n` numbers
-/// @return `false` if `src` isn't a tuple of `n` numbers
 inline bool LoadFloatTuple(handle src, Kinoko::f32 *out, size_t n) noexcept {
     if (!PyTuple_Check(src.ptr()) || static_cast<size_t>(PyTuple_GET_SIZE(src.ptr())) != n) {
         return false;

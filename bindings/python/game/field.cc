@@ -28,16 +28,6 @@ namespace Kinoko::Bindings {
 
 namespace {
 
-using Field::KColData;
-using Field::ObjectCollisionBase;
-using Field::ObjectCollisionConvexHull;
-using Field::ObjectCollisionCylinder;
-using Field::ObjectCollisionSphere;
-using Field::ObjectDirector;
-using Field::ObjectDrivableDirector;
-using Field::Rail;
-using Field::RailInterpolator;
-
 void CheckIdx(size_t idx, size_t count, const char *countName) {
     if (idx >= count) {
         throw std::out_of_range(std::format("Index out of range (see {})", countName));
@@ -45,53 +35,53 @@ void CheckIdx(size_t idx, size_t count, const char *countName) {
 }
 
 // KCL
-size_t PrismCount(const KColData &self) {
+size_t PrismCount(const Field::KColData &self) {
     return self.prismGeometry().size();
 }
 
-const KColData::KCollisionPrismGeometry *PrismGeometry(nb::handle self, size_t idx) {
-    const auto &data = nb::cast<const KColData &>(self);
+const Field::KColData::KCollisionPrismGeometry *PrismGeometry(nb::handle self, size_t idx) {
+    const auto &data = nb::cast<const Field::KColData &>(self);
     CheckIdx(idx, data.prismGeometry().size(), "prism_count");
     return &data.prismGeometry()[idx];
 }
 
-u16 PrismAttribute(const KColData &self, size_t idx) {
+u16 PrismAttribute(const Field::KColData &self, size_t idx) {
     CheckIdx(idx, self.prismAttributes().size(), "prism_count");
     return self.prismAttributes()[idx];
 }
 
-const KColData *CourseKcl() {
-    return CheckedSingleton<Field::CourseColMgr>("CourseColMgr").data();
+const Field::KColData *CourseKcl() {
+    return Singleton<Field::CourseColMgr>("CourseColMgr").data();
 }
 
 // Rails
-const Rail *RailAt(size_t idx) {
-    auto &railMgr = CheckedSingleton<Field::RailManager>("RailManager");
-    CheckIdx(idx, CheckedSingleton<System::CourseMap>("CourseMap").getPointInfoCount(),
+const Field::Rail *RailAt(size_t idx) {
+    auto &railMgr = Singleton<Field::RailManager>("RailManager");
+    CheckIdx(idx, Singleton<System::CourseMap>("CourseMap").getPointInfoCount(),
             "CourseMap.point_info_count()");
     return railMgr.rail(idx);
 }
 
 nb::typed<nb::list, System::MapdataPointInfo::Point> RailPoints(nb::handle self) {
     nb::typed<nb::list, System::MapdataPointInfo::Point> points;
-    for (const auto &point : nb::cast<const Rail &>(self).points()) {
+    for (const auto &point : nb::cast<const Field::Rail &>(self).points()) {
         points.append(nb::cast(&point, nb::rv_policy::reference_internal, self));
     }
     return points;
 }
 
-EGG::Vector3f RailPointPos(const Rail &self, u16 idx) {
+EGG::Vector3f RailPointPos(const Field::Rail &self, u16 idx) {
     CheckIdx(idx, self.pointCount(), "point_count");
     return self.pointPos(idx);
 }
 
-std::vector<f32> RailPathPercentages(const Rail &self) {
+std::vector<f32> RailPathPercentages(const Field::Rail &self) {
     auto percentages = self.getPathPercentages();
     return {percentages.begin(), percentages.end()};
 }
 
 // Object collision shapes
-std::vector<EGG::Vector3f> WorldPoints(const ObjectCollisionConvexHull &self) {
+std::vector<EGG::Vector3f> WorldPoints(const Field::ObjectCollisionConvexHull &self) {
     auto points = self.worldPoints();
     return {points.begin(), points.end()};
 }
@@ -99,7 +89,7 @@ std::vector<EGG::Vector3f> WorldPoints(const ObjectCollisionConvexHull &self) {
 // Object directors. The objects themselves are bound in field/obj.cc.
 nb::typed<nb::list, Field::ObjectBase> Objects() {
     nb::typed<nb::list, Field::ObjectBase> objects;
-    for (const auto *obj : CheckedSingleton<ObjectDirector>("ObjectDirector").objects()) {
+    for (const auto *obj : Singleton<Field::ObjectDirector>("ObjectDirector").objects()) {
         objects.append(nb::cast(obj, nb::rv_policy::reference));
     }
     return objects;
@@ -107,19 +97,19 @@ nb::typed<nb::list, Field::ObjectBase> Objects() {
 
 nb::typed<nb::list, Field::ObjectBase> ManagedObjects() {
     nb::typed<nb::list, Field::ObjectBase> objects;
-    for (const auto *obj : CheckedSingleton<ObjectDirector>("ObjectDirector").managedObjects()) {
+    for (const auto *obj : Singleton<Field::ObjectDirector>("ObjectDirector").managedObjects()) {
         objects.append(nb::cast(obj, nb::rv_policy::reference));
     }
     return objects;
 }
 
 const Field::ObjectPsea *Psea() {
-    return CheckedSingleton<ObjectDirector>("ObjectDirector").psea();
+    return Singleton<Field::ObjectDirector>("ObjectDirector").psea();
 }
 
 /// Kinoko requires the course to have rising water for these
-const ObjectDirector &RisingWaterDirector() {
-    const auto &objDir = CheckedSingleton<ObjectDirector>("ObjectDirector");
+const Field::ObjectDirector &RisingWaterDirector() {
+    const auto &objDir = Singleton<Field::ObjectDirector>("ObjectDirector");
     if (!objDir.psea()) {
         throw std::runtime_error("This course has no rising water (see psea())");
     }
@@ -135,11 +125,11 @@ f32 DistAboveRisingWater(f32 posY) {
 }
 
 const Field::ObjectObakeManager *ObakeManager() {
-    return CheckedSingleton<ObjectDrivableDirector>("ObjectDrivableDirector").obakeManager();
+    return Singleton<Field::ObjectDrivableDirector>("ObjectDrivableDirector").obakeManager();
 }
 
 bool HasCalcObjects() {
-    return CheckedSingleton<ObjectDrivableDirector>("ObjectDrivableDirector").hasCalcObjects();
+    return Singleton<Field::ObjectDrivableDirector>("ObjectDrivableDirector").hasCalcObjects();
 }
 
 } // namespace
@@ -180,17 +170,17 @@ void BindField(nb::module_ &field) {
             .value("InvisibleWall2", Field::KColType::InvisibleWall2);
 
     // Course collision (KCL)
-    nb::class_<KColData> kcolData(field, "KColData");
+    nb::class_<Field::KColData> kcolData(field, "KColData");
 
-    nb::class_<KColData::KCollisionPrismGeometry>(kcolData, "KCollisionPrismGeometry")
-            .def_ro("vtx", &KColData::KCollisionPrismGeometry::vtx)
-            .def_ro("enrm1", &KColData::KCollisionPrismGeometry::enrm1)
-            .def_ro("enrm2", &KColData::KCollisionPrismGeometry::enrm2)
-            .def_ro("enrm3", &KColData::KCollisionPrismGeometry::enrm3)
-            .def_ro("fnrm", &KColData::KCollisionPrismGeometry::fnrm)
-            .def_ro("height", &KColData::KCollisionPrismGeometry::height);
+    nb::class_<Field::KColData::KCollisionPrismGeometry>(kcolData, "KCollisionPrismGeometry")
+            .def_ro("vtx", &Field::KColData::KCollisionPrismGeometry::vtx)
+            .def_ro("enrm1", &Field::KColData::KCollisionPrismGeometry::enrm1)
+            .def_ro("enrm2", &Field::KColData::KCollisionPrismGeometry::enrm2)
+            .def_ro("enrm3", &Field::KColData::KCollisionPrismGeometry::enrm3)
+            .def_ro("fnrm", &Field::KColData::KCollisionPrismGeometry::fnrm)
+            .def_ro("height", &Field::KColData::KCollisionPrismGeometry::height);
 
-    kcolData.KINOKO_PROP(KColData, "bbox", bbox)
+    kcolData.KINOKO_PROP(Field::KColData, "bbox", bbox)
             .def_prop_ro("prism_count", &PrismCount)
             .def("prism_geometry", &PrismGeometry, nb::arg("idx"),
                     nb::rv_policy::reference_internal)
@@ -201,60 +191,66 @@ void BindField(nb::module_ &field) {
             .def_static("data", &CourseKcl, nb::rv_policy::reference, "The course's KCL");
 
     // Rails
-    nb::class_<Rail>(field, "Rail")
-            .KINOKO_PROP(Rail, "point_count", pointCount)
-            .KINOKO_PROP(Rail, "is_oscillating", isOscillating)
+    nb::class_<Field::Rail>(field, "Rail")
+            .KINOKO_PROP(Field::Rail, "point_count", pointCount)
+            .KINOKO_PROP(Field::Rail, "is_oscillating", isOscillating)
             .def_prop_ro("points", &RailPoints)
             .def("point_pos", &RailPointPos, nb::arg("idx"))
-            .KINOKO_PROP(Rail, "path_length", getPathLength)
+            .KINOKO_PROP(Field::Rail, "path_length", getPathLength)
             .def_prop_ro("path_percentages", &RailPathPercentages);
 
-    nb::class_<Field::RailLine, Rail>(field, "RailLine");
-    nb::class_<Field::RailSpline, Rail>(field, "RailSpline");
+    nb::class_<Field::RailLine, Field::Rail>(field, "RailLine");
+    nb::class_<Field::RailSpline, Field::Rail>(field, "RailSpline");
 
     nb::class_<Field::RailManager>(field, "RailManager")
             .def_static("rail", &RailAt, nb::arg("idx"), nb::rv_policy::reference);
 
-    nb::class_<RailInterpolator>(field, "RailInterpolator")
-            .KINOKO_PROP(RailInterpolator, "rail_length", railLength)
-            .KINOKO_REF_PROP(RailInterpolator, "cur_point", curPoint)
-            .KINOKO_REF_PROP(RailInterpolator, "next_point", nextPoint)
-            .KINOKO_PTR_PROP(RailInterpolator, "rail", rail)
-            .KINOKO_PROP(RailInterpolator, "point_count", pointCount)
-            .KINOKO_PROP(RailInterpolator, "speed", speed)
-            .KINOKO_PROP(RailInterpolator, "cur_pos", curPos)
-            .KINOKO_PROP(RailInterpolator, "cur_tangent_dir", curTangentDir)
-            .KINOKO_PROP(RailInterpolator, "curr_speed", currSpeed)
-            .KINOKO_PROP(RailInterpolator, "curr_segment_length", getCurrSegmentLength)
-            .KINOKO_PROP(RailInterpolator, "segment_t", segmentT)
-            .KINOKO_PROP(RailInterpolator, "is_movement_direction_forward",
+    nb::class_<Field::RailInterpolator>(field, "RailInterpolator")
+            .KINOKO_PROP(Field::RailInterpolator, "rail_length", railLength)
+            .KINOKO_REF_PROP(Field::RailInterpolator, "cur_point", curPoint)
+            .KINOKO_REF_PROP(Field::RailInterpolator, "next_point", nextPoint)
+            .KINOKO_PTR_PROP(Field::RailInterpolator, "rail", rail)
+            .KINOKO_PROP(Field::RailInterpolator, "point_count", pointCount)
+            .KINOKO_PROP(Field::RailInterpolator, "speed", speed)
+            .KINOKO_PROP(Field::RailInterpolator, "cur_pos", curPos)
+            .KINOKO_PROP(Field::RailInterpolator, "cur_tangent_dir", curTangentDir)
+            .KINOKO_PROP(Field::RailInterpolator, "curr_speed", currSpeed)
+            .KINOKO_PROP(Field::RailInterpolator, "curr_segment_length", getCurrSegmentLength)
+            .KINOKO_PROP(Field::RailInterpolator, "segment_t", segmentT)
+            .KINOKO_PROP(Field::RailInterpolator, "is_movement_direction_forward",
                     isMovementDirectionForward)
-            .KINOKO_PROP(RailInterpolator, "cur_point_idx", curPointIdx)
-            .KINOKO_PROP(RailInterpolator, "next_point_idx", nextPointIdx);
+            .KINOKO_PROP(Field::RailInterpolator, "cur_point_idx", curPointIdx)
+            .KINOKO_PROP(Field::RailInterpolator, "next_point_idx", nextPointIdx);
 
-    nb::class_<Field::RailLinearInterpolator, RailInterpolator>(field, "RailLinearInterpolator");
-    nb::class_<Field::RailSmoothInterpolator, RailInterpolator>(field, "RailSmoothInterpolator");
+    nb::class_<Field::RailLinearInterpolator, Field::RailInterpolator>(field,
+            "RailLinearInterpolator");
+    nb::class_<Field::RailSmoothInterpolator, Field::RailInterpolator>(field,
+            "RailSmoothInterpolator");
 
     // Object collision shapes
-    nb::class_<ObjectCollisionBase>(field, "ObjectCollisionBase")
-            .KINOKO_PROP(ObjectCollisionBase, "velocity", velocity)
-            .KINOKO_PROP(ObjectCollisionBase, "bounding_radius", getBoundingRadius);
+    nb::class_<Field::ObjectCollisionBase>(field, "ObjectCollisionBase")
+            .KINOKO_PROP(Field::ObjectCollisionBase, "velocity", velocity)
+            .KINOKO_PROP(Field::ObjectCollisionBase, "bounding_radius", getBoundingRadius);
 
-    nb::class_<ObjectCollisionConvexHull, ObjectCollisionBase>(field, "ObjectCollisionConvexHull")
+    nb::class_<Field::ObjectCollisionConvexHull, Field::ObjectCollisionBase>(field,
+            "ObjectCollisionConvexHull")
             .def_prop_ro("world_points", &WorldPoints);
 
-    nb::class_<Field::ObjectCollisionBox, ObjectCollisionConvexHull>(field, "ObjectCollisionBox");
+    nb::class_<Field::ObjectCollisionBox, Field::ObjectCollisionConvexHull>(field,
+            "ObjectCollisionBox");
 
-    nb::class_<ObjectCollisionCylinder, ObjectCollisionBase>(field, "ObjectCollisionCylinder")
-            .KINOKO_PROP(ObjectCollisionCylinder, "center", center)
-            .KINOKO_PROP(ObjectCollisionCylinder, "top", top)
-            .KINOKO_PROP(ObjectCollisionCylinder, "bottom", bottom);
+    nb::class_<Field::ObjectCollisionCylinder, Field::ObjectCollisionBase>(field,
+            "ObjectCollisionCylinder")
+            .KINOKO_PROP(Field::ObjectCollisionCylinder, "center", center)
+            .KINOKO_PROP(Field::ObjectCollisionCylinder, "top", top)
+            .KINOKO_PROP(Field::ObjectCollisionCylinder, "bottom", bottom);
 
-    nb::class_<ObjectCollisionSphere, ObjectCollisionBase>(field, "ObjectCollisionSphere")
-            .KINOKO_PROP(ObjectCollisionSphere, "center", center);
+    nb::class_<Field::ObjectCollisionSphere, Field::ObjectCollisionBase>(field,
+            "ObjectCollisionSphere")
+            .KINOKO_PROP(Field::ObjectCollisionSphere, "center", center);
 
     // The instances are looked up on every call, since reset() replaces them
-    nb::class_<ObjectDirector>(field, "ObjectDirector")
+    nb::class_<Field::ObjectDirector>(field, "ObjectDirector")
             .def_static("objects", &Objects, "Every object on the course")
             .def_static("managed_objects", &ManagedObjects,
                     "The objects that other objects access directly")
@@ -262,9 +258,9 @@ void BindField(nb::module_ &field) {
                     "The rising water (GCN Peach Beach), or None if the course has none")
             .def_static("rising_water_kill_plane_height", &RisingWaterKillPlaneHeight)
             .def_static("dist_above_rising_water", &DistAboveRisingWater, nb::arg("pos_y"))
-            .def_static("wanwan_max_pitch", &ObjectDirector::WanwanMaxPitch);
+            .def_static("wanwan_max_pitch", &Field::ObjectDirector::WanwanMaxPitch);
 
-    nb::class_<ObjectDrivableDirector>(field, "ObjectDrivableDirector")
+    nb::class_<Field::ObjectDrivableDirector>(field, "ObjectDrivableDirector")
             .def_static("obake_manager", &ObakeManager, nb::rv_policy::reference,
                     "The SNES Ghost Valley 2 block manager, or None if the course has none")
             .def_static("has_calc_objects", &HasCalcObjects);

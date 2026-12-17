@@ -106,16 +106,13 @@ namespace Kinoko::Bindings {
 
 namespace {
 
-using Field::ObjectBase;
-using Field::ObjectId;
-
 /// The named members of the enums, collected from their bindings in BindFieldObj()
-std::vector<ObjectId> s_objectIds;
-std::vector<ObjectBase::eLoadFlags> s_loadFlags;
+std::vector<Field::ObjectId> s_objectIds;
+std::vector<Field::ObjectBase::eLoadFlags> s_loadFlags;
 
 /// Objects Kinoko doesn't implement keep their KMP ID, which may not be a named ObjectId
-std::variant<ObjectId, u16> Id(const ObjectBase &self) {
-    ObjectId id = self.id();
+std::variant<Field::ObjectId, u16> Id(const Field::ObjectBase &self) {
+    Field::ObjectId id = self.id();
     if (std::find(s_objectIds.begin(), s_objectIds.end(), id) != s_objectIds.end()) {
         return id;
     }
@@ -126,45 +123,45 @@ std::variant<ObjectId, u16> Id(const ObjectBase &self) {
 /// @details ObjectBase's getName(), getResources() and getKclName(), and ObjectCollidable's
 /// getCollisionRadius(), read the entry without checking for one. Kinoko only calls them for
 /// objects that have one, but manager objects (e.g. ObjectHighwayManager) don't.
-bool HasFlowEntry(const ObjectBase &self) {
-    const auto &flowTable = CheckedSingleton<Field::ObjectDirector>("ObjectDirector").flowTable();
+bool HasFlowEntry(const Field::ObjectBase &self) {
+    const auto &flowTable = Singleton<Field::ObjectDirector>("ObjectDirector").flowTable();
     return flowTable.set(flowTable.slot(self.id())) != nullptr;
 }
 
-std::optional<std::string> Name(const ObjectBase &self) {
+std::optional<std::string> Name(const Field::ObjectBase &self) {
     if (!HasFlowEntry(self)) {
         return std::nullopt;
     }
     return self.getName();
 }
 
-std::optional<std::string> Resources(const ObjectBase &self) {
+std::optional<std::string> Resources(const Field::ObjectBase &self) {
     if (!HasFlowEntry(self)) {
         return std::nullopt;
     }
     return self.getResources();
 }
 
-std::optional<std::string> KclName(const ObjectBase &self) {
+std::optional<std::string> KclName(const Field::ObjectBase &self) {
     if (!HasFlowEntry(self)) {
         return std::nullopt;
     }
     return self.getKclName();
 }
 
-std::optional<f32> CollisionRadius(const ObjectBase &self) {
+std::optional<f32> CollisionRadius(const Field::ObjectBase &self) {
     if (!HasFlowEntry(self)) {
         return std::nullopt;
     }
     return self.getCollisionRadius();
 }
 
-bool HasLoadFlag(const ObjectBase &self, ObjectBase::eLoadFlags flag) {
+bool HasLoadFlag(const Field::ObjectBase &self, Field::ObjectBase::eLoadFlags flag) {
     return self.loadFlags().onBit(flag);
 }
 
-nb::typed<nb::set, ObjectBase::eLoadFlags> LoadFlags(const ObjectBase &self) {
-    nb::typed<nb::set, ObjectBase::eLoadFlags> flags;
+nb::typed<nb::set, Field::ObjectBase::eLoadFlags> LoadFlags(const Field::ObjectBase &self) {
+    nb::typed<nb::set, Field::ObjectBase::eLoadFlags> flags;
     auto loadFlags = self.loadFlags();
     for (auto flag : s_loadFlags) {
         if (loadFlags.onBit(flag)) {
@@ -182,124 +179,124 @@ nb::typed<nb::list, Field::ObjectBirdFollower> BirdFollowers(const Field::Object
     return followers;
 }
 
-const System::MapdataGeoObj *MapObj(const ObjectBase &self) {
+const System::MapdataGeoObj *MapObj(const Field::ObjectBase &self) {
     return self.mapObj();
 }
 
 } // namespace
 
 void BindFieldObj(nb::module_ &field) {
-    nb::enum_<ObjectId> idEnum(field, "ObjectId");
-    idEnum.value("NoObject", ObjectId::None)
-            .value("Psea", ObjectId::Psea)
-            .value("Itembox", ObjectId::Itembox)
-            .value("DummyPole", ObjectId::DummyPole)
-            .value("Woodbox", ObjectId::Woodbox)
-            .value("SunDS", ObjectId::SunDS)
-            .value("WLWallGC", ObjectId::WLWallGC)
-            .value("CarA1", ObjectId::CarA1)
-            .value("Basabasa", ObjectId::Basabasa)
-            .value("HeyhoShipGBA", ObjectId::HeyhoShipGBA)
-            .value("KoopaBall", ObjectId::KoopaBall)
-            .value("KartTruck", ObjectId::KartTruck)
-            .value("CarBody", ObjectId::CarBody)
-            .value("W_Woodbox", ObjectId::W_Woodbox)
-            .value("ItemboxLine", ObjectId::ItemboxLine)
-            .value("VolcanoBall", ObjectId::VolcanoBall)
-            .value("PenguinS", ObjectId::PenguinS)
-            .value("PenguinM", ObjectId::PenguinM)
-            .value("Dossunc", ObjectId::Dossunc)
-            .value("DossuncSoko", ObjectId::DossuncSoko)
-            .value("Boble", ObjectId::Boble)
-            .value("Hanachan", ObjectId::Hanachan)
-            .value("Seagull", ObjectId::Seagull)
-            .value("Crab", ObjectId::Crab)
-            .value("BasabasaDummy", ObjectId::BasabasaDummy)
-            .value("CarA2", ObjectId::CarA2)
-            .value("CarA3", ObjectId::CarA3)
-            .value("Hwanwan", ObjectId::Hwanwan)
-            .value("HeyhoBallGBA", ObjectId::HeyhoBallGBA)
-            .value("DokanSFC", ObjectId::DokanSFC)
-            .value("CastleTree1c", ObjectId::CastleTree1c)
-            .value("MarioTreeGCc", ObjectId::MarioTreeGCc)
-            .value("PeachTreeGCc", ObjectId::PeachTreeGCc)
-            .value("ObakeBlockSFCc", ObjectId::ObakeBlockSFCc)
-            .value("WLDokanGC", ObjectId::WLDokanGC)
-            .value("MarioGo64c", ObjectId::MarioGo64c)
-            .value("KinokoT1", ObjectId::KinokoT1)
-            .value("Pylon", ObjectId::Pylon)
-            .value("PalmTree", ObjectId::PalmTree)
-            .value("Parasol", ObjectId::Parasol)
-            .value("HeyhoTreeGBAc", ObjectId::HeyhoTreeGBAc)
-            .value("GardenTreeDSc", ObjectId::GardenTreeDSc)
-            .value("DKtreeA64c", ObjectId::DKtreeA64c)
-            .value("DKTreeB64c", ObjectId::DKTreeB64c)
-            .value("TownTreeDsc", ObjectId::TownTreeDsc)
-            .value("OilSFC", ObjectId::OilSFC)
-            .value("ParasolR", ObjectId::ParasolR)
-            .value("ObakeBlock2SFCc", ObjectId::ObakeBlock2SFCc)
-            .value("ObakeBlock3SFCc", ObjectId::ObakeBlock3SFCc)
-            .value("KoopaFigure64", ObjectId::KoopaFigure64)
-            .value("Kuribo", ObjectId::Kuribo)
-            .value("Choropu", ObjectId::Choropu)
-            .value("Cow", ObjectId::Cow)
-            .value("PakkunF", ObjectId::PakkunF)
-            .value("WLFirebarGC", ObjectId::WLFirebarGC)
-            .value("Wanwan", ObjectId::Wanwan)
-            .value("Poihana", ObjectId::Poihana)
-            .value("DKRockGC", ObjectId::DKRockGC)
-            .value("Sanbo", ObjectId::Sanbo)
-            .value("Choropu2", ObjectId::Choropu2)
-            .value("TruckWagon", ObjectId::TruckWagon)
-            .value("Heyho", ObjectId::Heyho)
-            .value("Press", ObjectId::Press)
-            .value("PressSoko", ObjectId::PressSoko)
-            .value("WLFireRingGC", ObjectId::WLFireRingGC)
-            .value("PakkunDokan", ObjectId::PakkunDokan)
-            .value("FireSnake", ObjectId::FireSnake)
-            .value("KoopaFirebar", ObjectId::KoopaFirebar)
-            .value("Propeller", ObjectId::Propeller)
-            .value("DCPillarC", ObjectId::DCPillarC)
-            .value("FireSnakeV", ObjectId::FireSnakeV)
-            .value("PuchiPakkun", ObjectId::PuchiPakkun)
-            .value("KinokoUd", ObjectId::KinokoUd)
-            .value("KinokoBend", ObjectId::KinokoBend)
-            .value("VolcanoRock", ObjectId::VolcanoRock)
-            .value("BulldozerL", ObjectId::BulldozerL)
-            .value("BulldozerR", ObjectId::BulldozerR)
-            .value("KinokoNm", ObjectId::KinokoNm)
-            .value("Crane", ObjectId::Crane)
-            .value("VolcanoPiece", ObjectId::VolcanoPiece)
-            .value("FlamePole", ObjectId::FlamePole)
-            .value("TwistedWay", ObjectId::TwistedWay)
-            .value("TownBridge", ObjectId::TownBridge)
-            .value("DKShip64", ObjectId::DKShip64)
-            .value("Turibashi", ObjectId::Turibashi)
-            .value("FlamePoleEff", ObjectId::FlamePoleEff)
-            .value("Aurora", ObjectId::Aurora)
-            .value("DCPillar", ObjectId::DCPillar)
-            .value("Sandcone", ObjectId::Sandcone)
-            .value("Ami", ObjectId::Ami)
-            .value("FlamePoleV", ObjectId::FlamePoleV)
-            .value("FlamePoleVBig", ObjectId::FlamePoleVBig)
-            .value("Mdush", ObjectId::Mdush)
-            .value("BeltEasy", ObjectId::BeltEasy)
-            .value("BeltCrossing", ObjectId::BeltCrossing)
-            .value("BeltCurveA", ObjectId::BeltCurveA)
-            .value("Escalator", ObjectId::Escalator)
-            .value("EscalatorGroup", ObjectId::EscalatorGroup);
+    nb::enum_<Field::ObjectId> idEnum(field, "ObjectId");
+    idEnum.value("NoObject", Field::ObjectId::None)
+            .value("Psea", Field::ObjectId::Psea)
+            .value("Itembox", Field::ObjectId::Itembox)
+            .value("DummyPole", Field::ObjectId::DummyPole)
+            .value("Woodbox", Field::ObjectId::Woodbox)
+            .value("SunDS", Field::ObjectId::SunDS)
+            .value("WLWallGC", Field::ObjectId::WLWallGC)
+            .value("CarA1", Field::ObjectId::CarA1)
+            .value("Basabasa", Field::ObjectId::Basabasa)
+            .value("HeyhoShipGBA", Field::ObjectId::HeyhoShipGBA)
+            .value("KoopaBall", Field::ObjectId::KoopaBall)
+            .value("KartTruck", Field::ObjectId::KartTruck)
+            .value("CarBody", Field::ObjectId::CarBody)
+            .value("W_Woodbox", Field::ObjectId::W_Woodbox)
+            .value("ItemboxLine", Field::ObjectId::ItemboxLine)
+            .value("VolcanoBall", Field::ObjectId::VolcanoBall)
+            .value("PenguinS", Field::ObjectId::PenguinS)
+            .value("PenguinM", Field::ObjectId::PenguinM)
+            .value("Dossunc", Field::ObjectId::Dossunc)
+            .value("DossuncSoko", Field::ObjectId::DossuncSoko)
+            .value("Boble", Field::ObjectId::Boble)
+            .value("Hanachan", Field::ObjectId::Hanachan)
+            .value("Seagull", Field::ObjectId::Seagull)
+            .value("Crab", Field::ObjectId::Crab)
+            .value("BasabasaDummy", Field::ObjectId::BasabasaDummy)
+            .value("CarA2", Field::ObjectId::CarA2)
+            .value("CarA3", Field::ObjectId::CarA3)
+            .value("Hwanwan", Field::ObjectId::Hwanwan)
+            .value("HeyhoBallGBA", Field::ObjectId::HeyhoBallGBA)
+            .value("DokanSFC", Field::ObjectId::DokanSFC)
+            .value("CastleTree1c", Field::ObjectId::CastleTree1c)
+            .value("MarioTreeGCc", Field::ObjectId::MarioTreeGCc)
+            .value("PeachTreeGCc", Field::ObjectId::PeachTreeGCc)
+            .value("ObakeBlockSFCc", Field::ObjectId::ObakeBlockSFCc)
+            .value("WLDokanGC", Field::ObjectId::WLDokanGC)
+            .value("MarioGo64c", Field::ObjectId::MarioGo64c)
+            .value("KinokoT1", Field::ObjectId::KinokoT1)
+            .value("Pylon", Field::ObjectId::Pylon)
+            .value("PalmTree", Field::ObjectId::PalmTree)
+            .value("Parasol", Field::ObjectId::Parasol)
+            .value("HeyhoTreeGBAc", Field::ObjectId::HeyhoTreeGBAc)
+            .value("GardenTreeDSc", Field::ObjectId::GardenTreeDSc)
+            .value("DKtreeA64c", Field::ObjectId::DKtreeA64c)
+            .value("DKTreeB64c", Field::ObjectId::DKTreeB64c)
+            .value("TownTreeDsc", Field::ObjectId::TownTreeDsc)
+            .value("OilSFC", Field::ObjectId::OilSFC)
+            .value("ParasolR", Field::ObjectId::ParasolR)
+            .value("ObakeBlock2SFCc", Field::ObjectId::ObakeBlock2SFCc)
+            .value("ObakeBlock3SFCc", Field::ObjectId::ObakeBlock3SFCc)
+            .value("KoopaFigure64", Field::ObjectId::KoopaFigure64)
+            .value("Kuribo", Field::ObjectId::Kuribo)
+            .value("Choropu", Field::ObjectId::Choropu)
+            .value("Cow", Field::ObjectId::Cow)
+            .value("PakkunF", Field::ObjectId::PakkunF)
+            .value("WLFirebarGC", Field::ObjectId::WLFirebarGC)
+            .value("Wanwan", Field::ObjectId::Wanwan)
+            .value("Poihana", Field::ObjectId::Poihana)
+            .value("DKRockGC", Field::ObjectId::DKRockGC)
+            .value("Sanbo", Field::ObjectId::Sanbo)
+            .value("Choropu2", Field::ObjectId::Choropu2)
+            .value("TruckWagon", Field::ObjectId::TruckWagon)
+            .value("Heyho", Field::ObjectId::Heyho)
+            .value("Press", Field::ObjectId::Press)
+            .value("PressSoko", Field::ObjectId::PressSoko)
+            .value("WLFireRingGC", Field::ObjectId::WLFireRingGC)
+            .value("PakkunDokan", Field::ObjectId::PakkunDokan)
+            .value("FireSnake", Field::ObjectId::FireSnake)
+            .value("KoopaFirebar", Field::ObjectId::KoopaFirebar)
+            .value("Propeller", Field::ObjectId::Propeller)
+            .value("DCPillarC", Field::ObjectId::DCPillarC)
+            .value("FireSnakeV", Field::ObjectId::FireSnakeV)
+            .value("PuchiPakkun", Field::ObjectId::PuchiPakkun)
+            .value("KinokoUd", Field::ObjectId::KinokoUd)
+            .value("KinokoBend", Field::ObjectId::KinokoBend)
+            .value("VolcanoRock", Field::ObjectId::VolcanoRock)
+            .value("BulldozerL", Field::ObjectId::BulldozerL)
+            .value("BulldozerR", Field::ObjectId::BulldozerR)
+            .value("KinokoNm", Field::ObjectId::KinokoNm)
+            .value("Crane", Field::ObjectId::Crane)
+            .value("VolcanoPiece", Field::ObjectId::VolcanoPiece)
+            .value("FlamePole", Field::ObjectId::FlamePole)
+            .value("TwistedWay", Field::ObjectId::TwistedWay)
+            .value("TownBridge", Field::ObjectId::TownBridge)
+            .value("DKShip64", Field::ObjectId::DKShip64)
+            .value("Turibashi", Field::ObjectId::Turibashi)
+            .value("FlamePoleEff", Field::ObjectId::FlamePoleEff)
+            .value("Aurora", Field::ObjectId::Aurora)
+            .value("DCPillar", Field::ObjectId::DCPillar)
+            .value("Sandcone", Field::ObjectId::Sandcone)
+            .value("Ami", Field::ObjectId::Ami)
+            .value("FlamePoleV", Field::ObjectId::FlamePoleV)
+            .value("FlamePoleVBig", Field::ObjectId::FlamePoleVBig)
+            .value("Mdush", Field::ObjectId::Mdush)
+            .value("BeltEasy", Field::ObjectId::BeltEasy)
+            .value("BeltCrossing", Field::ObjectId::BeltCrossing)
+            .value("BeltCurveA", Field::ObjectId::BeltCurveA)
+            .value("Escalator", Field::ObjectId::Escalator)
+            .value("EscalatorGroup", Field::ObjectId::EscalatorGroup);
     for (nb::handle member : idEnum) {
-        s_objectIds.push_back(nb::cast<ObjectId>(member));
+        s_objectIds.push_back(nb::cast<Field::ObjectId>(member));
     }
 
-    nb::class_<ObjectBase> base(field, "ObjectBase");
+    nb::class_<Field::ObjectBase> base(field, "ObjectBase");
 
-    nb::enum_<ObjectBase::eLoadFlags> loadFlagEnum(base, "eLoadFlags");
-    loadFlagEnum.value("Calc", ObjectBase::eLoadFlags::Calc)
-            .value("Draw", ObjectBase::eLoadFlags::Draw)
-            .value("AlwaysRecalc", ObjectBase::eLoadFlags::AlwaysRecalc);
+    nb::enum_<Field::ObjectBase::eLoadFlags> loadFlagEnum(base, "eLoadFlags");
+    loadFlagEnum.value("Calc", Field::ObjectBase::eLoadFlags::Calc)
+            .value("Draw", Field::ObjectBase::eLoadFlags::Draw)
+            .value("AlwaysRecalc", Field::ObjectBase::eLoadFlags::AlwaysRecalc);
     for (nb::handle member : loadFlagEnum) {
-        s_loadFlags.push_back(nb::cast<ObjectBase::eLoadFlags>(member));
+        s_loadFlags.push_back(nb::cast<Field::ObjectBase::eLoadFlags>(member));
     }
 
     static constexpr const char *FLOW_DOC = "None if the object has no entry in ObjFlow.bin";
@@ -312,14 +309,14 @@ void BindFieldObj(nb::module_ &field) {
             .def("has_load_flag", &HasLoadFlag, nb::arg("flag"),
                     "Checks whether a load flag is set")
             .def_prop_ro("load_flags", &LoadFlags, "The set of load flags that are set")
-            .KINOKO_PROP(ObjectBase, "position", getPosition)
+            .KINOKO_PROP(Field::ObjectBase, "position", getPosition)
             .def_prop_ro("collision_radius", &CollisionRadius, FLOW_DOC)
-            .KINOKO_PTR_PROP(ObjectBase, "rail_interpolator", railInterpolator)
+            .KINOKO_PTR_PROP(Field::ObjectBase, "rail_interpolator", railInterpolator)
             .def_prop_ro("map_obj", &MapObj, nb::rv_policy::reference,
                     "The object's entry in the course KMP, or None if it has none")
-            .KINOKO_PROP(ObjectBase, "pos", pos)
-            .KINOKO_PROP(ObjectBase, "scale", scale)
-            .KINOKO_PROP(ObjectBase, "rot", rot);
+            .KINOKO_PROP(Field::ObjectBase, "pos", pos)
+            .KINOKO_PROP(Field::ObjectBase, "scale", scale)
+            .KINOKO_PROP(Field::ObjectBase, "rot", rot);
 
     // Every object class is registered, so Python sees an object's real class rather than the
     // type its getter returns. Most only override ObjectBase's virtual getters.
