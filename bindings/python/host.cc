@@ -10,8 +10,6 @@ namespace Kinoko::Bindings {
 
 namespace {
 
-using Config = KHostSystem::Config;
-
 // Counts the KHostSystems created, so a saved state can tell whether its KHostSystem still exists
 u64 s_instanceId = 0;
 

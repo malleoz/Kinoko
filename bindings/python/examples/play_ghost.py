@@ -239,9 +239,9 @@ def main() -> int:
         print(f"{attempt}: {'SYNC' if synced else 'DESYNC'} after {frames} frames, got {result}")
 
     kinoko.KHostSystem.destroy_instance()
-    
+
     return 0 if all_synced else 1
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
