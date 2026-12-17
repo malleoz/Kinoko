@@ -6,9 +6,13 @@
 #include <game/field/ObjectCollisionBox.hh>
 #include <game/field/ObjectCollisionCylinder.hh>
 #include <game/field/ObjectCollisionSphere.hh>
+#include <game/field/ObjectDirector.hh>
+#include <game/field/ObjectDrivableDirector.hh>
 #include <game/field/Rail.hh>
 #include <game/field/RailInterpolator.hh>
 #include <game/field/RailManager.hh>
+#include <game/field/obj/ObjectObakeManager.hh>
+#include <game/field/obj/ObjectPsea.hh>
 
 #include <game/system/CourseMap.hh>
 
@@ -74,6 +78,52 @@ std::vector<f32> RailPathPercentages(const Field::Rail &self) {
 std::vector<EGG::Vector3f> WorldPoints(const Field::ObjectCollisionConvexHull &self) {
     auto points = self.worldPoints();
     return {points.begin(), points.end()};
+}
+
+// Object directors. The objects themselves are bound in field/obj.cc.
+nb::typed<nb::list, Field::ObjectBase> Objects() {
+    nb::typed<nb::list, Field::ObjectBase> objects;
+    for (const auto *obj : Singleton<Field::ObjectDirector>("ObjectDirector").objects()) {
+        objects.append(nb::cast(obj, nb::rv_policy::reference));
+    }
+    return objects;
+}
+
+nb::typed<nb::list, Field::ObjectBase> ManagedObjects() {
+    nb::typed<nb::list, Field::ObjectBase> objects;
+    for (const auto *obj : Singleton<Field::ObjectDirector>("ObjectDirector").managedObjects()) {
+        objects.append(nb::cast(obj, nb::rv_policy::reference));
+    }
+    return objects;
+}
+
+const Field::ObjectPsea *Psea() {
+    return Singleton<Field::ObjectDirector>("ObjectDirector").psea();
+}
+
+/// Kinoko requires the course to have rising water for these
+const Field::ObjectDirector &RisingWaterDirector() {
+    const auto &objDir = Singleton<Field::ObjectDirector>("ObjectDirector");
+    if (!objDir.psea()) {
+        throw std::runtime_error("This course has no rising water (see psea())");
+    }
+    return objDir;
+}
+
+f32 RisingWaterKillPlaneHeight() {
+    return RisingWaterDirector().risingWaterKillPlaneHeight();
+}
+
+f32 DistAboveRisingWater(f32 posY) {
+    return RisingWaterDirector().distAboveRisingWater(posY);
+}
+
+const Field::ObjectObakeManager *ObakeManager() {
+    return Singleton<Field::ObjectDrivableDirector>("ObjectDrivableDirector").obakeManager();
+}
+
+bool HasCalcObjects() {
+    return Singleton<Field::ObjectDrivableDirector>("ObjectDrivableDirector").hasCalcObjects();
 }
 
 } // namespace
@@ -192,6 +242,22 @@ void BindField(nb::module_ &field) {
     nb::class_<Field::ObjectCollisionSphere, Field::ObjectCollisionBase>(field,
             "ObjectCollisionSphere")
             .KINOKO_PROP(Field::ObjectCollisionSphere, "center", center);
+
+    // The instances are looked up on every call, since reset() replaces them
+    nb::class_<Field::ObjectDirector>(field, "ObjectDirector")
+            .def_static("objects", &Objects, "Every object on the course")
+            .def_static("managed_objects", &ManagedObjects,
+                    "The objects that other objects access directly")
+            .def_static("psea", &Psea, nb::rv_policy::reference,
+                    "The rising water (GCN Peach Beach), or None if the course has none")
+            .def_static("rising_water_kill_plane_height", &RisingWaterKillPlaneHeight)
+            .def_static("dist_above_rising_water", &DistAboveRisingWater, nb::arg("pos_y"))
+            .def_static("wanwan_max_pitch", &Field::ObjectDirector::WanwanMaxPitch);
+
+    nb::class_<Field::ObjectDrivableDirector>(field, "ObjectDrivableDirector")
+            .def_static("obake_manager", &ObakeManager, nb::rv_policy::reference,
+                    "The SNES Ghost Valley 2 block manager, or None if the course has none")
+            .def_static("has_calc_objects", &HasCalcObjects);
 }
 
 } // namespace Kinoko::Bindings
