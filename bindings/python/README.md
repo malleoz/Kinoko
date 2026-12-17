@@ -30,8 +30,6 @@ brew install gcc cmake ninja
 
 Then point `CXX` at the install GCC version.
 
-macOS builds aren't tested yet.
-
 ### Windows
 
 Use [MSYS2](https://www.msys2.org/). In the **MINGW64** shell:
