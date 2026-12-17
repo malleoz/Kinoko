@@ -182,10 +182,12 @@ if(KINOKO_BUILD_PYTHON)
         target_link_libraries(_kinoko PRIVATE -Wl,-Bstatic,--whole-archive -lwinpthread -Wl,--no-whole-archive,-Bdynamic)
     endif()
 
-    # Type stubs for editors and type checkers, written next to the module. Until _kinoko has
-    # submodules, the stubs are a single kinoko/_kinoko.pyi rather than a kinoko/_kinoko/ package.
+    # Type stubs for editors and type checkers, written next to the module (kinoko/_kinoko/*.pyi).
+    set(KINOKO_STUB_DIR ${KINOKO_PACKAGE_DIR}/_kinoko)
     set(KINOKO_STUBS
-        ${KINOKO_PACKAGE_DIR}/_kinoko.pyi
+        ${KINOKO_STUB_DIR}/__init__.pyi
+        ${KINOKO_STUB_DIR}/host.pyi
+        ${KINOKO_STUB_DIR}/system.pyi
     )
     nanobind_add_stub(_kinoko_stub
         MODULE kinoko._kinoko
