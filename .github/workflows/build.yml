@@ -149,6 +149,75 @@ jobs:
         run: python bindings/python/examples/play_ghost.py samples/rmc3-rta-1-17-843.rkg --root out
         env:
           PYTHONPATH: build/python
+  bindings-macos:
+    name: Build Python bindings (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout (Push)
+        if: github.event_name == 'push'
+        uses: actions/checkout@v5
+      - name: Checkout (Pull Request)
+        if: github.event_name == 'pull_request_target'
+        uses: actions/checkout@v5
+        with:
+          allow-unsafe-pr-checkout: true
+          ref: "refs/pull/${{ github.event.number }}/merge"
+      # macOS's g++ is Apple clang, so use Homebrew's versioned g++-NN
+      - name: Install packages
+        run: |
+          brew install gcc ninja
+          echo "CXX=$(ls "$(brew --prefix gcc)"/bin/g++-[0-9]* | head -n 1)" >> "$GITHUB_ENV"
+      # nanobind needs Python 3.10
+      - name: Install Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"
+      - name: Install mypy
+        run: python -m pip install mypy
+      # Python_EXECUTABLE keeps CMake from finding the runner's system Python instead
+      - name: Configure CMake
+        run: cmake -B build/python -G Ninja -DKINOKO_BUILD_PYTHON=ON -DPython_EXECUTABLE="$(which python)"
+      - name: Compile
+        run: cmake --build build/python
+      - name: Type-check the package and example
+        working-directory: build/python
+        run: python -m mypy --strict kinoko ../../bindings/python/examples/play_ghost.py
+      # The GCC runtime is linked statically, so the module must not need Homebrew's dylibs
+      - name: Check the module's dynamic libraries
+        run: |
+          otool -L build/python/kinoko/_kinoko*.so
+          ! otool -L build/python/kinoko/_kinoko*.so | grep -E 'libstdc\+\+|libgcc_s'
+      - name: Upload artifact
+        uses: actions/upload-artifact@v5
+        with:
+          name: Kinoko Python (macOS)
+          path: |
+            build/python/kinoko
+            bindings/python/examples/play_ghost.py
+            samples/rmc3-rta-1-17-843.rkg
+  bindings-verify-macos:
+    name: Verify Python bindings (macOS)
+    runs-on: macos-latest
+    needs: bindings-macos
+    timeout-minutes: 10
+    steps:
+      - name: Download artifact
+        uses: actions/download-artifact@v6
+        with:
+          name: Kinoko Python (macOS)
+      - name: Download dependencies
+        run: curl -L -o Runtime.tar.gz "${{ secrets.RUNTIME_DEPENDENCIES }}"
+      - name: Extract dependencies
+        run: mkdir -p out && tar -xzf Runtime.tar.gz -C out
+      - name: Install Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"
+      - name: Replay a ghost
+        run: python bindings/python/examples/play_ghost.py samples/rmc3-rta-1-17-843.rkg --root out
+        env:
+          PYTHONPATH: build/python
 
   website:
     name: Generate website assets
