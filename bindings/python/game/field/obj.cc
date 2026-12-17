@@ -2,115 +2,28 @@
 
 #include "Bindings.hh"
 
-#include <game/field/obj/ObjectAmi.hh>
-#include <game/field/obj/ObjectAurora.hh>
-#include <game/field/obj/ObjectBasabasa.hh>
-#include <game/field/obj/ObjectBase.hh>
-#include <game/field/obj/ObjectBelt.hh>
-#include <game/field/obj/ObjectBeltCrossing.hh>
-#include <game/field/obj/ObjectBeltCurveA.hh>
-#include <game/field/obj/ObjectBeltEasy.hh>
-#include <game/field/obj/ObjectBird.hh>
-#include <game/field/obj/ObjectBoble.hh>
-#include <game/field/obj/ObjectBreakable.hh>
-#include <game/field/obj/ObjectBulldozer.hh>
-#include <game/field/obj/ObjectCarA.hh>
-#include <game/field/obj/ObjectCarTGE.hh>
-#include <game/field/obj/ObjectChoropu.hh>
-#include <game/field/obj/ObjectCollidable.hh>
-#include <game/field/obj/ObjectCow.hh>
-#include <game/field/obj/ObjectCrab.hh>
-#include <game/field/obj/ObjectCrane.hh>
-#include <game/field/obj/ObjectDokan.hh>
-#include <game/field/obj/ObjectDossun.hh>
 #include <game/field/obj/ObjectDossunNormal.hh>
 #include <game/field/obj/ObjectDossunSyuukai.hh>
 #include <game/field/obj/ObjectDossunTsuibi.hh>
-#include <game/field/obj/ObjectDossunTsuibiHolder.hh>
 #include <game/field/obj/ObjectDossunYokoMove.hh>
-#include <game/field/obj/ObjectDossunc.hh>
-#include <game/field/obj/ObjectDrivable.hh>
-#include <game/field/obj/ObjectEscalator.hh>
-#include <game/field/obj/ObjectEscalatorGroup.hh>
-#include <game/field/obj/ObjectFireRing.hh>
-#include <game/field/obj/ObjectFireSnake.hh>
-#include <game/field/obj/ObjectFireSnakeV.hh>
-#include <game/field/obj/ObjectFireball.hh>
-#include <game/field/obj/ObjectFirebar.hh>
 #include <game/field/obj/ObjectFlamePole.hh>
-#include <game/field/obj/ObjectFlamePoleFoot.hh>
-#include <game/field/obj/ObjectFlamePoleV.hh>
-#include <game/field/obj/ObjectHanachan.hh>
-#include <game/field/obj/ObjectHeyho.hh>
-#include <game/field/obj/ObjectHeyhoBall.hh>
-#include <game/field/obj/ObjectHeyhoShip.hh>
-#include <game/field/obj/ObjectHeyhoShipManager.hh>
-#include <game/field/obj/ObjectHighwayManager.hh>
-#include <game/field/obj/ObjectHwanwan.hh>
-#include <game/field/obj/ObjectId.hh>
-#include <game/field/obj/ObjectItemboxBlock.hh>
-#include <game/field/obj/ObjectItemboxLine.hh>
-#include <game/field/obj/ObjectKCL.hh>
-#include <game/field/obj/ObjectKinoko.hh>
-#include <game/field/obj/ObjectKoopaBall.hh>
-#include <game/field/obj/ObjectKoopaFigure64.hh>
-#include <game/field/obj/ObjectKuribo.hh>
-#include <game/field/obj/ObjectNoImpl.hh>
-#include <game/field/obj/ObjectObakeBlock.hh>
-#include <game/field/obj/ObjectObakeManager.hh>
-#include <game/field/obj/ObjectOilSFC.hh>
-#include <game/field/obj/ObjectPakkunF.hh>
-#include <game/field/obj/ObjectParasolR.hh>
-#include <game/field/obj/ObjectPenguin.hh>
-#include <game/field/obj/ObjectPillar.hh>
-#include <game/field/obj/ObjectPoihana.hh>
-#include <game/field/obj/ObjectPress.hh>
-#include <game/field/obj/ObjectProjectile.hh>
-#include <game/field/obj/ObjectProjectileLauncher.hh>
-#include <game/field/obj/ObjectPropeller.hh>
-#include <game/field/obj/ObjectPsea.hh>
-#include <game/field/obj/ObjectPylon.hh>
-#include <game/field/obj/ObjectRock.hh>
-#include <game/field/obj/ObjectSanbo.hh>
-#include <game/field/obj/ObjectSandcone.hh>
-#include <game/field/obj/ObjectShip64.hh>
-#include <game/field/obj/ObjectSniper.hh>
-#include <game/field/obj/ObjectSunDS.hh>
-#include <game/field/obj/ObjectSunManager.hh>
-#include <game/field/obj/ObjectTownBridge.hh>
-#include <game/field/obj/ObjectTruckWagon.hh>
-#include <game/field/obj/ObjectTuribashi.hh>
-#include <game/field/obj/ObjectTwistedWay.hh>
+#include <game/field/obj/ObjectRegistry.hh>
 #include <game/field/obj/ObjectVolcanoBall.hh>
-#include <game/field/obj/ObjectVolcanoBallLauncher.hh>
-#include <game/field/obj/ObjectVolcanoPiece.hh>
-#include <game/field/obj/ObjectVolcanoRock.hh>
-#include <game/field/obj/ObjectWLWallGC.hh>
-#include <game/field/obj/ObjectWanwan.hh>
-#include <game/field/obj/ObjectWoodbox.hh>
-#include <game/field/obj/ObjectWoodboxW.hh>
 #include <game/field/obj/ObjectWoodboxWSub.hh>
-
-#include <game/field/ObjectDirector.hh>
-#include <game/field/ObjectFlowTable.hh>
-
-#include <game/system/map/MapdataGeoObj.hh>
 
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/variant.h>
 
-#include <vector>
-
 namespace Kinoko::Bindings {
 
 namespace {
 
-/// The named members of the enums, collected from their bindings in BindFieldObj()
+/// The named members of the enums
 std::vector<Field::ObjectId> s_objectIds;
 std::vector<Field::ObjectBase::eLoadFlags> s_loadFlags;
 
-/// Objects Kinoko doesn't implement keep their KMP ID, which may not be a named ObjectId
+// Gets an object's ObjectId, or the raw u16 id if it is unnamed in Kinoko
 std::variant<Field::ObjectId, u16> Id(const Field::ObjectBase &self) {
     Field::ObjectId id = self.id();
     if (std::find(s_objectIds.begin(), s_objectIds.end(), id) != s_objectIds.end()) {
@@ -119,10 +32,7 @@ std::variant<Field::ObjectId, u16> Id(const Field::ObjectBase &self) {
     return static_cast<u16>(id);
 }
 
-/// @brief Checks whether the object has an entry in ObjFlow.bin
-/// @details ObjectBase's getName(), getResources() and getKclName(), and ObjectCollidable's
-/// getCollisionRadius(), read the entry without checking for one. Kinoko only calls them for
-/// objects that have one, but manager objects (e.g. ObjectHighwayManager) don't.
+// Safety mechanism to prevent Kinoko getters from asserting and crashing the process
 bool HasFlowEntry(const Field::ObjectBase &self) {
     const auto &flowTable = Singleton<Field::ObjectDirector>("ObjectDirector").flowTable();
     return flowTable.set(flowTable.slot(self.id())) != nullptr;
@@ -132,6 +42,7 @@ std::optional<std::string> Name(const Field::ObjectBase &self) {
     if (!HasFlowEntry(self)) {
         return std::nullopt;
     }
+
     return self.getName();
 }
 
@@ -139,6 +50,7 @@ std::optional<std::string> Resources(const Field::ObjectBase &self) {
     if (!HasFlowEntry(self)) {
         return std::nullopt;
     }
+
     return self.getResources();
 }
 
@@ -146,6 +58,7 @@ std::optional<std::string> KclName(const Field::ObjectBase &self) {
     if (!HasFlowEntry(self)) {
         return std::nullopt;
     }
+
     return self.getKclName();
 }
 
@@ -153,6 +66,7 @@ std::optional<f32> CollisionRadius(const Field::ObjectBase &self) {
     if (!HasFlowEntry(self)) {
         return std::nullopt;
     }
+
     return self.getCollisionRadius();
 }
 
@@ -163,19 +77,23 @@ bool HasLoadFlag(const Field::ObjectBase &self, Field::ObjectBase::eLoadFlags fl
 nb::typed<nb::set, Field::ObjectBase::eLoadFlags> LoadFlags(const Field::ObjectBase &self) {
     nb::typed<nb::set, Field::ObjectBase::eLoadFlags> flags;
     auto loadFlags = self.loadFlags();
+
     for (auto flag : s_loadFlags) {
         if (loadFlags.onBit(flag)) {
             flags.add(nb::cast(flag));
         }
     }
+
     return flags;
 }
 
 nb::typed<nb::list, Field::ObjectBirdFollower> BirdFollowers(const Field::ObjectBird &self) {
     nb::typed<nb::list, Field::ObjectBirdFollower> followers;
+
     for (const auto *follower : self.followers()) {
         followers.append(nb::cast(follower, nb::rv_policy::reference));
     }
+
     return followers;
 }
 
@@ -301,14 +219,12 @@ void BindFieldObj(nb::module_ &field) {
 
     static constexpr const char *FLOW_DOC = "None if the object has no entry in ObjFlow.bin";
 
-    // transform() isn't bound: despite being a getter, it can change the object's state
     base.def_prop_ro("id", &Id, "The object's ObjectId, or an int if Kinoko doesn't name it")
             .def_prop_ro("name", &Name, FLOW_DOC)
             .def_prop_ro("resources", &Resources, FLOW_DOC)
             .def_prop_ro("kcl_name", &KclName, FLOW_DOC)
-            .def("has_load_flag", &HasLoadFlag, nb::arg("flag"),
-                    "Checks whether a load flag is set")
-            .def_prop_ro("load_flags", &LoadFlags, "The set of load flags that are set")
+            .def("has_load_flag", &HasLoadFlag, nb::arg("flag"))
+            .def_prop_ro("load_flags", &LoadFlags)
             .KINOKO_PROP(Field::ObjectBase, "position", getPosition)
             .def_prop_ro("collision_radius", &CollisionRadius, FLOW_DOC)
             .KINOKO_PTR_PROP(Field::ObjectBase, "rail_interpolator", railInterpolator)
@@ -318,8 +234,6 @@ void BindFieldObj(nb::module_ &field) {
             .KINOKO_PROP(Field::ObjectBase, "scale", scale)
             .KINOKO_PROP(Field::ObjectBase, "rot", rot);
 
-    // Every object class is registered, so Python sees an object's real class rather than the
-    // type its getter returns. Most only override ObjectBase's virtual getters.
     nb::class_<Field::ObjectCollidable, Field::ObjectBase>(field, "ObjectCollidable")
             .KINOKO_PTR_PROP(Field::ObjectCollidable, "collision", collision);
     nb::class_<Field::ObjectCow, Field::ObjectCollidable>(field, "ObjectCow");
@@ -394,8 +308,7 @@ void BindFieldObj(nb::module_ &field) {
             .KINOKO_PROP(Field::ObjectProjectile, "idx", idx);
     nb::class_<Field::ObjectProjectileLauncher, Field::ObjectCollidable>(field,
             "ObjectProjectileLauncher")
-            .def_prop_ro("launch_point_idx", &Field::ObjectProjectileLauncher::launchPointIdx,
-                    "The rail point to launch a projectile from this frame, or -1");
+            .def_prop_ro("launch_point_idx", &Field::ObjectProjectileLauncher::launchPointIdx);
     nb::class_<Field::ObjectPropeller, Field::ObjectCollidable>(field, "ObjectPropeller");
     nb::class_<Field::ObjectPsea, Field::ObjectCollidable>(field, "ObjectPsea");
     nb::class_<Field::ObjectPylon, Field::ObjectCollidable>(field, "ObjectPylon");

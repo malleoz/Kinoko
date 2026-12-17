@@ -2,25 +2,14 @@
 
 #include "Bindings.hh"
 
-#include <game/system/GhostFile.hh>
-#include <game/system/KPadController.hh>
 #include <game/system/KPadDirector.hh>
 #include <game/system/RaceConfig.hh>
-#include <game/system/RaceInputState.hh>
 #include <game/system/RaceManager.hh>
-#include <game/system/Random.hh>
-#include <game/system/TimerManager.hh>
-#include <game/system/map/MapdataJugemPoint.hh>
 
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/string.h>
 
 #include <egg/core/Decomp.hh>
-
-#include <algorithm>
-#include <cstring>
-#include <format>
-#include <vector>
 
 namespace Kinoko::Bindings {
 

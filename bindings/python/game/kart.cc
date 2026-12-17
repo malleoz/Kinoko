@@ -5,7 +5,6 @@
 #include <game/kart/CollisionGroup.hh>
 #include <game/kart/KartAction.hh>
 #include <game/kart/KartBody.hh>
-#include <game/kart/KartBoost.hh>
 #include <game/kart/KartCollide.hh>
 #include <game/kart/KartDynamics.hh>
 #include <game/kart/KartHalfPipe.hh>
@@ -20,14 +19,11 @@
 #include <game/kart/KartState.hh>
 #include <game/kart/KartSub.hh>
 #include <game/kart/KartSuspensionPhysics.hh>
-#include <game/kart/Status.hh>
 
 #include <game/system/KPadController.hh>
 
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/optional.h>
-
-#include <vector>
 
 namespace Kinoko::Bindings {
 

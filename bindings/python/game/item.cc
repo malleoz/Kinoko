@@ -3,7 +3,6 @@
 #include "Bindings.hh"
 
 #include <game/item/ItemDirector.hh>
-#include <game/item/ItemInventory.hh>
 #include <game/item/KartItem.hh>
 
 namespace Kinoko::Bindings {

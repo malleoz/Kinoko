@@ -3,11 +3,7 @@
 #include "Bindings.hh"
 
 #include <game/field/CourseColMgr.hh>
-#include <game/field/KColData.hh>
-#include <game/field/KCollisionTypes.hh>
-#include <game/field/ObjectCollisionBase.hh>
 #include <game/field/ObjectCollisionBox.hh>
-#include <game/field/ObjectCollisionConvexHull.hh>
 #include <game/field/ObjectCollisionCylinder.hh>
 #include <game/field/ObjectCollisionSphere.hh>
 #include <game/field/ObjectDirector.hh>
@@ -21,8 +17,6 @@
 #include <game/system/CourseMap.hh>
 
 #include <nanobind/stl/vector.h>
-
-#include <format>
 
 namespace Kinoko::Bindings {
 

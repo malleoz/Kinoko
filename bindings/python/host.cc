@@ -12,20 +12,16 @@ namespace {
 
 using Config = KHostSystem::Config;
 
-/// Counts the KHostSystems created, so a saved state can tell whether its KHostSystem still exists
+// Counts the KHostSystems created, so a saved state can tell whether its KHostSystem still exists
 u64 s_instanceId = 0;
 
-/// @brief A @ref Host::Context, tagged with the KHostSystem that saved it
-/// @details Only the KHostSystem that saved a state can load it. A KHostSystem keeps pointers to
-/// the game's scene manager outside the saved memory, so those pointers don't match a state saved
-/// by an earlier KHostSystem.
+// Ties a savestate Context with the s_instanceId that it was created from
 struct SavedState {
     Host::Context context;
     u64 instanceId;
 };
 
-/// Python can only reach @ref KHostSystem through @ref KHostSystem::Instance(), so this rejects
-/// calls made through a Python reference that outlived @ref KHostSystem::DestroyInstance()
+// Rejects calls made through a Python reference that outlived KHostSystem::DestroyInstance()
 KHostSystem &CheckedInstance(KHostSystem &sys) {
     if (KHostSystem::Instance() != &sys) {
         throw std::runtime_error("This KHostSystem has been destroyed");
@@ -44,7 +40,9 @@ KHostSystem *CreateInstance() {
     if (KHostSystem::Instance()) {
         throw std::runtime_error("A KHostSystem already exists");
     }
+
     ++s_instanceId;
+
     return KHostSystem::CreateInstance();
 }
 
@@ -52,10 +50,11 @@ void DestroyInstance() {
     if (!KHostSystem::Instance()) {
         throw std::runtime_error("There is no KHostSystem to destroy");
     }
+
     KHostSystem::DestroyInstance();
 }
 
-void Configure(KHostSystem &sys, const Config &config) {
+void Configure(KHostSystem &sys, const KHostSystem::Config &config) {
     if (!CheckedInstance(sys).configure(config)) {
         throw std::invalid_argument("Invalid course, character or vehicle");
     }
@@ -65,6 +64,7 @@ void Init(KHostSystem &sys) {
     if (CheckedInstance(sys).isInitialized()) {
         throw std::runtime_error("init() has already been called");
     }
+
     sys.init();
 }
 
@@ -103,7 +103,7 @@ bool IsInitialized(KHostSystem &sys) {
     return CheckedInstance(sys).isInitialized();
 }
 
-Config GetConfig(KHostSystem &sys) {
+KHostSystem::Config GetConfig(KHostSystem &sys) {
     return CheckedInstance(sys).config();
 }
 
@@ -112,14 +112,17 @@ SavedState SaveState(KHostSystem &sys) {
     if (!context) {
         throw std::runtime_error("init() has not been called");
     }
+
     return SavedState{std::move(*context), s_instanceId};
 }
 
 void LoadState(KHostSystem &sys, const SavedState &state) {
     CheckedInstance(sys);
+
     if (state.instanceId != s_instanceId) {
         throw std::runtime_error("This state was saved by a KHostSystem that has been destroyed");
     }
+
     if (!sys.loadState(state.context)) {
         throw std::runtime_error("init() has not been called");
     }
@@ -129,22 +132,21 @@ void LoadState(KHostSystem &sys, const SavedState &state) {
 
 void BindHost(nb::module_ &kinoko, nb::module_ &host) {
     host.def("init", &Host::Init,
-            "Allocates Kinoko's memory and sets the float environment. Call this before creating "
-            "a KHostSystem, and on any other thread before it runs Kinoko");
+            "Allocates Kinoko's memory and sets CPU behavior for denormalized floats. Call this "
+            "before creating KHostSystem and on any other thread that will interface with Kinoko.");
 
     nb::class_<SavedState>(host, "Context",
-            "A saved state of the game, from KHostSystem.save_state(). Each one takes up to 16 "
-            "MiB. "
-            "Only the KHostSystem that saved it can load it.");
+            "A saved state of the game, from KHostSystem.save_state(). Only the KHostSystem  "
+            "instance that saved it can load it.");
 
     auto hostSystem = nb::class_<KHostSystem>(kinoko, "KHostSystem");
 
-    nb::class_<Config>(hostSystem, "Config")
+    nb::class_<KHostSystem::Config>(hostSystem, "Config")
             .def(nb::init<>())
-            .def_rw("course", &Config::course)
-            .def_rw("character", &Config::character)
-            .def_rw("vehicle", &Config::vehicle)
-            .def_rw("drift_is_auto", &Config::driftIsAuto);
+            .def_rw("course", &KHostSystem::Config::course)
+            .def_rw("character", &KHostSystem::Config::character)
+            .def_rw("vehicle", &KHostSystem::Config::vehicle)
+            .def_rw("drift_is_auto", &KHostSystem::Config::driftIsAuto);
 
     hostSystem.def_static("create_instance", &CreateInstance, nb::rv_policy::reference)
             .def_static("destroy_instance", &DestroyInstance)
@@ -165,12 +167,13 @@ void BindHost(nb::module_ &kinoko, nb::module_ &host) {
             .def("is_initialized", &IsInitialized)
             .def("config", &GetConfig)
             .def("save_state", &SaveState,
-                    "Saves the game's state. The config and any script state (such as the position "
-                    "in a list of inputs) aren't saved, so keep them alongside it if needed.")
+                    "Saves the game's state. The config and any script state aren't saved.")
             .def("load_state", &LoadState, nb::arg("state"),
                     "Loads a state saved by save_state(). The config isn't restored, so the next "
-                    "reset() uses the current one. Get game objects again afterwards: objects "
-                    "obtained before the load refer to the replaced state.");
+                    "reset() uses the current one. Objects obtained before the load refer to the "
+                    "replaced state. Some objects may be safe to continue using if the replaced "
+                    "state and the loaded state are from the same race instance, but it is best to "
+                    "re-fetch all objects to be safe.");
 }
 
 } // namespace Kinoko::Bindings

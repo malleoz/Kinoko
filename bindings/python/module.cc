@@ -1,15 +1,12 @@
 #include "Bindings.hh"
 
-using namespace Kinoko::Bindings;
-
 NB_MODULE(_kinoko, m) {
     m.doc() =
             "Python bindings for Kinoko\n"
             "\n"
             "Objects that refer to game memory, such as singletons and the objects their getters "
             "return, are only valid until KHostSystem.reset(), KHostSystem.destroy_instance() "
-            "or a state is loaded. Don't keep them across those calls: get them again "
-            "afterwards. Using a stale object reads freed or replaced memory.";
+            "or a state is loaded. Using a stale object may read freed or replaced memory.";
 
     // One submodule per C++ namespace
     auto system = m.def_submodule("system", "Kinoko::System");
@@ -20,12 +17,12 @@ NB_MODULE(_kinoko, m) {
 
     // Base classes must be registered before the classes derived from them, and a default argument
     // is converted when its function is bound, so its type must be registered first too
-    BindCommon(m);
-    BindField(field); // Kart and System use Field::KColType
-    BindFieldObj(field);
-    BindSystem(system);
-    BindSystemMap(system);
-    BindKart(kart);
-    BindItem(item);
-    BindHost(m, host); // Needs System::Trick for set_inputs' default argument
+    Kinoko::Bindings::BindCommon(m);
+    Kinoko::Bindings::BindField(field);
+    Kinoko::Bindings::BindFieldObj(field);
+    Kinoko::Bindings::BindSystem(system);
+    Kinoko::Bindings::BindSystemMap(system);
+    Kinoko::Bindings::BindKart(kart);
+    Kinoko::Bindings::BindItem(item);
+    Kinoko::Bindings::BindHost(m, host);
 }
